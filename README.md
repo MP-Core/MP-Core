@@ -50,7 +50,7 @@
 Run the following command as `root` on a fresh VPS. This will download the script, install the core components, and automatically open the interactive menu. 
 
 ```bash
-bash <(curl -Ls (https://raw.githubusercontent.com/MP-Core/mp-core/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/MP-Core/mp-core/master/install.sh)
 ```
 
 ---
