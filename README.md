@@ -68,3 +68,14 @@ mp-core
 <p align="center">
   <i>Built for privacy, speed, and structural integrity.</i>
 </p>
+---
+
+### ☕ Support the Project
+
+If you find this script useful, consider supporting its development with cryptocurrency.
+
+<div align="center">
+  <a href="https://nowpayments.io/donation?api_key=56b29515-85b2-4403-8818-9e673e48361c" target="_blank" rel="noreferrer noopener">
+      <img src="https://nowpayments.io/images/embeds/donation-button-white.svg" alt="Cryptocurrency & Bitcoin donation button by NOWPayments">
+  </a>
+</div>
