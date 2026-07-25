@@ -53,7 +53,11 @@ Run the following command as `root` on a fresh VPS. This will download the scrip
 
 ```bash
 bash <(curl -Ls [https://raw.githubusercontent.com/MP-Core/mp-core/main/install.sh](https://raw.githubusercontent.com/MP-Core/mp-core/main/install.sh))
+mp-core
+```
+
+---
 
 <p align="center">
-<i>Built for privacy, speed, and structural integrity.</i>
+  <i>Built for privacy, speed, and structural integrity.</i>
 </p>
