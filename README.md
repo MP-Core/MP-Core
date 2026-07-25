@@ -1,16 +1,12 @@
-## Hi there 👋
+# ❖ MP-CORE NEXUS ❖
 
-<!--
-**MP-Core/MP-Core** is a ✨ _special_ ✨ repository because its `README.md` (this file) appears on your GitHub profile.
+```text
+ 01001101 01010000 00101101 01000011 01001111 01010010 01000101
+ ███╗   ███╗██████╗       ██████╗ ██████╗ ██████╗ ███████╗
+ ████╗ ████║██╔══██╗     ██╔════╝██╔═══██╗██╔══██╗██╔════╝
+ ██╔████╔██║██████╔╝█████╗██║     ██║   ██║██████╔╝█████╗  
+ ██║╚██╔╝██║██╔═══╝ ╚════╝██║     ██║   ██║██╔══██╗██╔══╝  
+ ██║ ╚═╝ ██║██║           ╚██████╗╚██████╔╝██║  ██║███████╗
+ ╚═╝     ╚═╝╚═╝            ╚═════╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝
+ 01001110 01000101 01011000 01010101 01010011 00100000 00100000
 
-Here are some ideas to get you started:
-
-- 🔭 I’m currently working on ...
-- 🌱 I’m currently learning ...
-- 👯 I’m looking to collaborate on ...
-- 🤔 I’m looking for help with ...
-- 💬 Ask me about ...
-- 📫 How to reach me: ...
-- 😄 Pronouns: ...
-- ⚡ Fun fact: ...
--->
