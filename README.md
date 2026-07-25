@@ -20,7 +20,7 @@ Features
 
 Installation
 Run the following command as ⁠root⁠ on a fresh Debian/Ubuntu VPS:
-bash <(curl -Ls [https://raw.githubusercontent.com/MP-Core/mp-core/main/install.sh](https://raw.githubusercontent.com/MP-Core/mp-core/main/install.sh))
+bash <(curl -Ls [https://raw.githubusercontent.com/MP-Core/mp-core/main/install.sh)
 
 Usage
 Once installed, simply type the following command from anywhere in your terminal to open the interactive nexus:
