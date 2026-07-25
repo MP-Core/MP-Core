@@ -45,14 +45,21 @@
 
 ---
 
-### 🚀 Installation & Usage
+### 🚀 Installation
 
 Run the following command as `root` on a fresh VPS. This will download the script, install the core components, and automatically open the interactive menu. 
 
-*(If you ever need to reopen the menu later, just type `mp-core` in your terminal).*
-
 ```bash
 bash <(curl -Ls [https://raw.githubusercontent.com/MP-Core/mp-core/main/install.sh](https://raw.githubusercontent.com/MP-Core/mp-core/main/install.sh))
+```
+
+---
+
+### ⚡ Usage
+
+After the initial installation is complete, you can reopen the interactive menu at any time, from anywhere in your terminal, by simply running:
+
+```bash
 mp-core
 ```
 
