@@ -70,7 +70,7 @@ check_sshvpn() {
 banner() {
     clear
     echo ""
-    echo -e " ${GREEN}01001101 01010000 00101101 01000011 01001111 01010018 01000101${NC}"
+    echo -e " ${GREEN}01001101 01010000 00101101 01000011 01001111 01010010 01000101${NC}"
     echo -e "${RED} ███╗   ███╗██████╗       ██████╗ ██████╗ ██████╗ ███████╗${NC}"
     echo -e "${RED} ████╗ ████║██╔══██╗     ██╔════╝██╔═══██╗██╔══██╗██╔════╝${NC}"
     echo -e "${RED} ██╔████╔██║██████╔╝█████╗██║     ██║   ██║██████╔╝█████╗  ${NC}"
@@ -199,12 +199,12 @@ do_ping_check() {
 }
 
 # ══════════════════════════════════════════════════════════════
-# 1. ULTRA OPTIMIZER
+# 1. ULTRA OPTIMIZER (High Performance & Web Browsing)
 # ══════════════════════════════════════════════════════════════
 
 do_optimizer() {
     banner
-    echo -e "  ${CYAN}Running Ultra VPS Optimizer...${NC}\n"
+    echo -e "  ${CYAN}Running Ultimate Speed & Browsing VPS Optimizer...${NC}\n"
 
     info "Installing required packages..."
     export DEBIAN_FRONTEND=noninteractive
@@ -224,26 +224,31 @@ do_optimizer() {
     elif [ "$RAMGB" -ge 2 ]; then CONNTRACK_MAX=524288
     else CONNTRACK_MAX=131072; fi
 
-    info "Writing optimized sysctl profile..."
+    info "Writing max-performance sysctl profile..."
     sed -i '/# MP-OPTIMIZER START/,/# MP-OPTIMIZER END/d' /etc/sysctl.conf
 
     printf '\n# MP-OPTIMIZER START ──────────────────────────────────────────\n' >> /etc/sysctl.conf
 
+    # Core Congestion Control
     printf 'net.core.default_qdisc = fq\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_congestion_control = bbr\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_ecn = 0\n' >> /etc/sysctl.conf
 
+    # Maximum Bandwidth Memory Windows (64MB Max, Dynamic Scaling)
     printf 'net.core.rmem_max = 67108864\n' >> /etc/sysctl.conf
     printf 'net.core.wmem_max = 67108864\n' >> /etc/sysctl.conf
-    printf 'net.core.rmem_default = 4194304\n' >> /etc/sysctl.conf
-    printf 'net.core.wmem_default = 4194304\n' >> /etc/sysctl.conf
+    printf 'net.core.rmem_default = 262144\n' >> /etc/sysctl.conf
+    printf 'net.core.wmem_default = 262144\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_rmem = 4096 87380 67108864\n' >> /etc/sysctl.conf
-    printf 'net.ipv4.tcp_wmem = 4096 87380 67108864\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.tcp_wmem = 4096 65536 67108864\n' >> /etc/sysctl.conf
+    
+    # Accelerated UDP Buffers for HTTP/3, QUIC & High-Speed Tunneling
     printf 'net.ipv4.udp_mem = 65536 131072 262144\n' >> /etc/sysctl.conf
-    printf 'net.ipv4.udp_rmem_min = 16384\n' >> /etc/sysctl.conf
-    printf 'net.ipv4.udp_wmem_min = 16384\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.udp_rmem_min = 65536\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.udp_wmem_min = 65536\n' >> /etc/sysctl.conf
     printf 'net.core.optmem_max = 65536\n' >> /etc/sysctl.conf
 
+    # High Concurrency & Port Reuse
     printf 'net.core.somaxconn = 65535\n' >> /etc/sysctl.conf
     printf 'net.core.netdev_max_backlog = 250000\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_max_syn_backlog = 65535\n' >> /etc/sysctl.conf
@@ -252,18 +257,21 @@ do_optimizer() {
     printf 'net.ipv4.tcp_fin_timeout = 15\n' >> /etc/sysctl.conf
     printf 'net.ipv4.ip_local_port_range = 1024 65535\n' >> /etc/sysctl.conf
 
+    # Web Browsing & Fast Latency Tweaks
     printf 'net.ipv4.tcp_notsent_lowat = 16384\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.tcp_autocorking = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_slow_start_after_idle = 0\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_fastopen = 3\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_window_scaling = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_no_metrics_save = 1\n' >> /etc/sysctl.conf
-    printf 'net.ipv4.tcp_moderate_rcvbuf = 0\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.tcp_moderate_rcvbuf = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_timestamps = 1\n' >> /etc/sysctl.conf
-    printf 'net.ipv4.tcp_adv_win_scale = 2\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.tcp_adv_win_scale = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_sack = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_dsack = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_mtu_probing = 1\n' >> /etc/sysctl.conf
 
+    # Keepalive & Security
     printf 'net.ipv4.tcp_syncookies = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_max_orphans = 65536\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_keepalive_time = 60\n' >> /etc/sysctl.conf
@@ -298,7 +306,7 @@ do_optimizer() {
     printf '# MP-OPTIMIZER END ────────────────────────────────────────────\n' >> /etc/sysctl.conf
 
     sysctl -p >> "$LOG_FILE" 2>&1
-    ok "Kernel profile applied (BBR + fq, ECN off, anti-bloat)."
+    ok "Dynamic Kernel profile applied."
 
     # ── FILE DESCRIPTORS ─────────────────────────────────────
     info "Raising file descriptor limits to 1M..."
@@ -326,19 +334,18 @@ do_optimizer() {
     for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
         [ -f "$cpu" ] && echo performance > "$cpu" 2>/dev/null
     done
-    ok "CPU governor → performance (where supported)"
+    ok "CPU governor → performance"
 
-    # ── NIC TUNING ───────────────────────────────────────────
-    info "Tuning network interface..."
+    # ── NIC TUNING (Hardware Offloading Active) ──────────────
+    info "Tuning network interface & enabling hardware offloads..."
     IFACE=$(ip route | grep default | awk '{print $5}' | head -1)
     if [ -n "$IFACE" ]; then
-        ip link set "$IFACE" txqueuelen 10000 2>/dev/null || true
+        ip link set "$IFACE" txqueuelen 2500 2>/dev/null || true
         if command -v ethtool >/dev/null 2>&1; then
             ethtool -G "$IFACE" rx 4096 tx 4096 2>/dev/null || true
-            ethtool -K "$IFACE" gso off 2>/dev/null || true
-            ethtool -K "$IFACE" tso off 2>/dev/null || true
+            ethtool -K "$IFACE" gso on tso on gro on 2>/dev/null || true
         fi
-        ok "NIC $IFACE → txqueuelen 10000, GSO/TSO off"
+        ok "NIC $IFACE → txqueuelen 2500, Hardware Offloads Active"
     fi
 
     # ── IRQ BALANCE ──────────────────────────────────────────
@@ -434,7 +441,7 @@ do_optimizer() {
     ok "resolv.conf locked → CF + Google + Shecan"
 
     # ── IPTABLES DNS FIREWALL (Docker-safe) ──────────────────
-    info "Applying DNS firewall (Docker-safe, idempotent)..."
+    info "Applying DNS firewall (Docker-safe)..."
     iptables -D OUTPUT -o lo -j ACCEPT 2>/dev/null || true
     for dns_ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 78.157.42.100 178.22.122.100; do
         iptables -D OUTPUT -p udp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
@@ -465,7 +472,7 @@ do_optimizer() {
     iptables-save  > /etc/iptables/rules.v4 2>/dev/null || true
     ip6tables-save > /etc/iptables/rules.v6 2>/dev/null || true
     netfilter-persistent save >> "$LOG_FILE" 2>&1 || true
-    ok "DNS firewall active (Docker-safe)."
+    ok "DNS firewall active."
 
     # ── UFW ──────────────────────────────────────────────────
     info "Configuring UFW..."
@@ -476,7 +483,7 @@ do_optimizer() {
     ufw allow 2053/tcp >> "$LOG_FILE" 2>&1 || true
     ufw allow 2096/tcp >> "$LOG_FILE" 2>&1 || true
     ufw --force enable >> "$LOG_FILE" 2>&1 || true
-    ok "UFW: 22, 80, 443, 2053, 2096 open."
+    ok "UFW active."
 
     # ── FAIL2BAN ─────────────────────────────────────────────
     info "Configuring fail2ban..."
@@ -488,7 +495,7 @@ do_optimizer() {
     } > /etc/fail2ban/jail.d/mp-defaults.conf
     systemctl enable fail2ban >> "$LOG_FILE" 2>&1
     systemctl restart fail2ban >> "$LOG_FILE" 2>&1
-    ok "fail2ban → SSH brute force protection active."
+    ok "fail2ban active."
 
     # ── BOOT PERSISTENCE ─────────────────────────────────────
     [ -f /etc/rc.local ] || printf '#!/bin/bash\nexit 0\n' > /etc/rc.local
@@ -501,7 +508,7 @@ do_optimizer() {
         printf 'for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do\n'
         printf '    [ -f "$cpu" ] && echo performance > "$cpu" 2>/dev/null\n'
         printf 'done\n'
-        printf 'BOOT_IFACE=$(ip route | awk "/^default/{print $5; exit}" 2>/dev/null); [ -n "$BOOT_IFACE" ] && ip link set "$BOOT_IFACE" txqueuelen 10000 2>/dev/null || true\n'
+        printf 'BOOT_IFACE=$(ip route | awk "/^default/{print $5; exit}" 2>/dev/null); [ -n "$BOOT_IFACE" ] && ip link set "$BOOT_IFACE" txqueuelen 2500 2>/dev/null || true\n'
         printf '[ -f /etc/iptables/rules.v4 ] && iptables-restore  < /etc/iptables/rules.v4 2>/dev/null || true\n'
         printf '[ -f /etc/iptables/rules.v6 ] && ip6tables-restore < /etc/iptables/rules.v6 2>/dev/null || true\n'
         printf '# MP-OPTIMIZER BOOT END\n'
@@ -511,23 +518,18 @@ do_optimizer() {
     BBR=$(sysctl net.ipv4.tcp_congestion_control 2>/dev/null | awk '{print $3}')
     echo ""
     sep
-    echo -e "  ${GREEN}✓ ULTRA OPTIMIZER COMPLETE${NC}"
+    echo -e "  ${GREEN}✓ MAX SPEED & BROWSING OPTIMIZER COMPLETE${NC}"
     sep
     echo -e "  ${WHITE}BBR         ${NC} $BBR"
-    echo -e "  ${WHITE}Qdisc       ${NC} fq (no CAKE overhead)"
-    echo -e "  ${WHITE}ECN         ${NC} OFF (middlebox/ISP safe)"
-    echo -e "  ${WHITE}Anti-bloat  ${NC} notsent_lowat=16384 (smooth video)"
-    echo -e "  ${WHITE}Buffers     ${NC} 64MB max (fast + memory efficient)"
-    echo -e "  ${WHITE}FD Limit    ${NC} 1,048,576"
-    echo -e "  ${WHITE}DNS         ${NC} Locked + iptables firewalled"
-    echo -e "  ${WHITE}Docker      ${NC} Safe (non-destructive rules)"
-    echo -e "  ${WHITE}Fail2ban    ${NC} Active"
-    echo -e "  ${WHITE}Ports open  ${NC} $SSH_PORT, 80, 443, 2053, 2096"
+    echo -e "  ${WHITE}Offloading  ${NC} Hardware GSO/TSO/GRO Active"
+    echo -e "  ${WHITE}Auto-Tuning ${NC} Dynamic Buffer Scaling (tcp_moderate_rcvbuf=1)"
+    echo -e "  ${WHITE}UDP/QUIC    ${NC} Enhanced HTTP/3 Browsing Buffers"
+    echo -e "  ${WHITE}Queue       ${NC} txqueuelen 2500 (Balanced Throughput & Latency)"
+    echo -e "  ${WHITE}DNS         ${NC} Locked + Firewalled"
     echo ""
-    echo -e "  ${WHITE}Boot persist${NC} sysctl + iptables + CPU + NIC restored on reboot"
-    echo -e "  ${YELLOW}→ Reboot recommended for full effect.${NC}"
+    echo -e "  ${YELLOW}→ Reboot recommended to reload network driver offloads.${NC}"
     sep
-    log "Optimizer completed"
+    log "Max Speed Optimizer completed"
     pause
 }
 
@@ -934,6 +936,61 @@ do_change_domain() {
     pause
 }
 
+# ══════════════════════════════════════════════════════════════
+# SYSTEM MANAGEMENT & SCHEDULER
+# ══════════════════════════════════════════════════════════════
+
+do_auto_reboot() {
+    banner
+    echo -e "  ${WHITE}Auto-Reboot Scheduler${NC}\n"
+    
+    CURRENT_TIME=$(date '+%Y-%m-%d %H:%M:%S %Z')
+    echo -e "  ${GRAY}Current VPS Time:${NC} ${CYAN}${CURRENT_TIME}${NC}\n"
+    
+    echo -e "  ${GRAY}1.${NC} Set/Update daily auto-reboot time"
+    echo -e "  ${GRAY}2.${NC} Disable daily auto-reboot"
+    echo -e "  ${GRAY}0.${NC} Cancel"
+    echo ""
+    read -rp "  Choose option: " opt
+    
+    if [ "$opt" == "1" ]; then
+        read -rp "  Enter Reboot Hour (0-23): " r_hour
+        read -rp "  Enter Reboot Minute (0-59): " r_min
+        
+        if ! [[ "$r_hour" =~ ^[0-9]+$ ]] || ! [[ "$r_min" =~ ^[0-9]+$ ]] || [ "$r_hour" -lt 0 ] || [ "$r_hour" -gt 23 ] || [ "$r_min" -lt 0 ] || [ "$r_min" -gt 59 ]; then
+            fail "Invalid time format. Must be numeric."
+            pause; return
+        fi
+        
+        # Ensure cron is installed and active
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get install -yq cron >> "$LOG_FILE" 2>&1
+        systemctl enable cron >> "$LOG_FILE" 2>&1 || true
+        systemctl start cron >> "$LOG_FILE" 2>&1 || true
+        
+        # Safely remove existing reboot entries and append the new one
+        crontab -l 2>/dev/null | grep -v '/sbin/reboot' | grep -v '/sbin/shutdown -r' > /tmp/mp_cron || true
+        echo "${r_min} ${r_hour} * * * /sbin/reboot" >> /tmp/mp_cron
+        crontab /tmp/mp_cron
+        rm -f /tmp/mp_cron
+        
+        # Format padding for display (e.g. 04:05)
+        printf -v p_hour "%02d" "$r_hour"
+        printf -v p_min  "%02d" "$r_min"
+        
+        echo ""
+        ok "Auto-reboot scheduled for ${p_hour}:${p_min} server time every day."
+        
+    elif [ "$opt" == "2" ]; then
+        crontab -l 2>/dev/null | grep -v '/sbin/reboot' | grep -v '/sbin/shutdown -r' > /tmp/mp_cron || true
+        crontab /tmp/mp_cron
+        rm -f /tmp/mp_cron
+        echo ""
+        ok "Daily auto-reboot disabled."
+    fi
+    pause
+}
+
 do_server_info() {
     banner
     echo -e "  ${WHITE}Node Telemetry${NC}\n"
@@ -941,6 +998,7 @@ do_server_info() {
     ECN=$(sysctl net.ipv4.tcp_ecn 2>/dev/null | awk '{print $3}')
     QDISC=$(sysctl net.core.default_qdisc 2>/dev/null | awk '{print $3}')
     echo -e "  ${GRAY}VPS IP     ${NC} $(get_server_ip)"
+    echo -e "  ${GRAY}Server Time${NC} $(date '+%Y-%m-%d %H:%M:%S %Z')"
     echo -e "  ${GRAY}RAM        ${NC} $(free -h | awk '/^Mem:/{print $3" / "$2}')"
     echo -e "  ${GRAY}SWAP       ${NC} $(free -h | awk '/^Swap:/{print $3" / "$2}')"
     echo -e "  ${GRAY}BBR        ${NC} $BBR"
@@ -951,11 +1009,23 @@ do_server_info() {
     echo -e "  ${GRAY}Fail2ban   ${NC} $(systemctl is-active fail2ban 2>/dev/null)"
     echo -e "  ${GRAY}3x-ui      ${NC} $(systemctl is-active x-ui 2>/dev/null)"
     echo -e "  ${GRAY}SSH VPN    ${NC} $([ -f /etc/sshvpn_installed ] && echo installed || echo 'not installed')"
+    
+    # Check if a reboot cron job exists
+    if crontab -l 2>/dev/null | grep -q '/sbin/reboot'; then
+        R_JOB=$(crontab -l 2>/dev/null | grep '/sbin/reboot')
+        R_MIN=$(echo "$R_JOB" | awk '{print $1}')
+        R_HR=$(echo "$R_JOB" | awk '{print $2}')
+        printf -v PR_HR "%02d" "$R_HR"
+        printf -v PR_MIN "%02d" "$R_MIN"
+        echo -e "  ${GRAY}Auto-Reboot${NC} Scheduled at ${PR_HR}:${PR_MIN} daily"
+    else
+        echo -e "  ${GRAY}Auto-Reboot${NC} Disabled"
+    fi
     pause
 }
 
 # ══════════════════════════════════════════════════════════════
-# UNINSTALLERS & SYSTEM MANAGEMENT
+# UNINSTALLERS
 # ══════════════════════════════════════════════════════════════
 
 do_uninstall_sshvpn() {
@@ -1063,6 +1133,12 @@ do_factory_reset() {
     echo "nameserver 8.8.8.8" > /etc/resolv.conf
     systemctl enable  systemd-resolved 2>/dev/null || true
     systemctl restart systemd-resolved 2>/dev/null || true
+    
+    # Remove Auto-Reboot Cron
+    crontab -l 2>/dev/null | grep -v '/sbin/reboot' | grep -v '/sbin/shutdown -r' > /tmp/mp_cron || true
+    crontab /tmp/mp_cron
+    rm -f /tmp/mp_cron
+
     if [ -f /usr/local/x-ui/x-ui ]; then
         systemctl stop x-ui 2>/dev/null || true
         /usr/local/x-ui/x-ui uninstall 2>/dev/null || true
@@ -1162,7 +1238,8 @@ run_menu() {
         echo -e "  ${CYAN}3${NC}   3x-ui Management"
         echo -e "  ${CYAN}4${NC}   SSH VPN Management"
         echo -e "  ${CYAN}5${NC}   Node Telemetry"
-        echo -e "  ${CYAN}6${NC}   Uninstallers"
+        echo -e "  ${CYAN}6${NC}   Auto-Reboot Scheduler"
+        echo -e "  ${CYAN}7${NC}   Uninstallers"
         echo ""
         echo -e "  ${GRAY}0   Exit${NC}"
         echo ""
@@ -1173,7 +1250,8 @@ run_menu() {
             3)  menu_3xui ;;
             4)  menu_sshvpn ;;
             5)  do_server_info ;;
-            6)  menu_uninstall ;;
+            6)  do_auto_reboot ;;
+            7)  menu_uninstall ;;
             0)  clear; exit 0 ;;
             *)  fail "Invalid command."; sleep 1 ;;
         esac
