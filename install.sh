@@ -103,14 +103,11 @@ do_ping_check() {
 
     info "Fetching master list of Iran testing nodes..."
     local nodes_json
-    # Fetch from /hosts to get the raw JSON master database, not the HTML page
     nodes_json=$(curl -s --max-time 10 -H "Accept: application/json" "https://check-host.net/nodes/hosts")
     
-    # Strictly extract all Iran nodes from the master database to force them to show
     local ir_keys
     ir_keys=$(echo "$nodes_json" | jq -r '.nodes | to_entries[] | select(.value.location[0] == "ir") | .key' 2>/dev/null)
 
-    # Hardcoded fallback list ensuring Qom, Isfahan, Khonj, Shiraz, and Tehran are hit if JSON fails
     if [ -z "$ir_keys" ]; then
         ir_keys="ir1.node.check-host.net ir3.node.check-host.net ir4.node.check-host.net ir5.node.check-host.net ir6.node.check-host.net ir7.node.check-host.net ir8.node.check-host.net"
     fi
@@ -120,7 +117,6 @@ do_ping_check() {
         node_query="${node_query}&node=${k}"
     done
 
-    # Add specific international nodes
     local int_keys="us1.node.check-host.net de4.node.check-host.net nl1.node.check-host.net sg1.node.check-host.net"
     for k in $int_keys; do
         node_query="${node_query}&node=${k}"
@@ -144,7 +140,6 @@ do_ping_check() {
     local result
     result=$(curl -s -H "Accept: application/json" "https://check-host.net/check-result/${req_id}")
 
-    # If result is empty, give the API a few more seconds
     if [ "$result" == "{}" ] || [ -z "$result" ]; then
         sleep 4
         result=$(curl -s -H "Accept: application/json" "https://check-host.net/check-result/${req_id}")
@@ -156,7 +151,6 @@ do_ping_check() {
     sep
 
     local ir_count=0
-    # Iterate exactly over the targeted IR keys so failures/timeouts are explicitly printed
     for k in $ir_keys; do
         ir_count=$((ir_count+1))
         local city
@@ -205,12 +199,12 @@ do_ping_check() {
 }
 
 # ══════════════════════════════════════════════════════════════
-# 1. ULTRA OPTIMIZER
+# 1. ULTRA OPTIMIZER (Asymmetric + MCI LTE Fix)
 # ══════════════════════════════════════════════════════════════
 
 do_optimizer() {
     banner
-    echo -e "  ${CYAN}Running Ultra VPS Optimizer...${NC}\n"
+    echo -e "  ${CYAN}Running Ultra VPS Optimizer (Asymmetric & MCI LTE Ready)...${NC}\n"
 
     info "Installing required packages..."
     export DEBIAN_FRONTEND=noninteractive
@@ -239,33 +233,36 @@ do_optimizer() {
     printf 'net.ipv4.tcp_congestion_control = bbr\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_ecn = 0\n' >> /etc/sysctl.conf
 
-    printf 'net.core.rmem_max = 67108864\n' >> /etc/sysctl.conf
-    printf 'net.core.wmem_max = 67108864\n' >> /etc/sysctl.conf
-    printf 'net.core.rmem_default = 4194304\n' >> /etc/sysctl.conf
-    printf 'net.core.wmem_default = 4194304\n' >> /etc/sysctl.conf
-    printf 'net.ipv4.tcp_rmem = 4096 87380 67108864\n' >> /etc/sysctl.conf
-    printf 'net.ipv4.tcp_wmem = 4096 87380 67108864\n' >> /etc/sysctl.conf
+    # Tuned for Asymmetric Uplink (Prevents Bufferbloat on slow uploads)
+    printf 'net.core.rmem_max = 33554432\n' >> /etc/sysctl.conf
+    printf 'net.core.wmem_max = 16777216\n' >> /etc/sysctl.conf
+    printf 'net.core.rmem_default = 262144\n' >> /etc/sysctl.conf
+    printf 'net.core.wmem_default = 65536\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.tcp_rmem = 4096 87380 33554432\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.tcp_wmem = 4096 16384 16777216\n' >> /etc/sysctl.conf
     printf 'net.ipv4.udp_mem = 65536 131072 262144\n' >> /etc/sysctl.conf
     printf 'net.ipv4.udp_rmem_min = 16384\n' >> /etc/sysctl.conf
     printf 'net.ipv4.udp_wmem_min = 16384\n' >> /etc/sysctl.conf
     printf 'net.core.optmem_max = 65536\n' >> /etc/sysctl.conf
 
     printf 'net.core.somaxconn = 65535\n' >> /etc/sysctl.conf
-    printf 'net.core.netdev_max_backlog = 250000\n' >> /etc/sysctl.conf
+    printf 'net.core.netdev_max_backlog = 50000\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_max_syn_backlog = 65535\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_max_tw_buckets = 1440000\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_tw_reuse = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_fin_timeout = 15\n' >> /etc/sysctl.conf
     printf 'net.ipv4.ip_local_port_range = 1024 65535\n' >> /etc/sysctl.conf
 
+    # Packet Pacing & ACK Optimization
     printf 'net.ipv4.tcp_notsent_lowat = 16384\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.tcp_autocorking = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_slow_start_after_idle = 0\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_fastopen = 3\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_window_scaling = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_no_metrics_save = 1\n' >> /etc/sysctl.conf
-    printf 'net.ipv4.tcp_moderate_rcvbuf = 0\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.tcp_moderate_rcvbuf = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_timestamps = 1\n' >> /etc/sysctl.conf
-    printf 'net.ipv4.tcp_adv_win_scale = 2\n' >> /etc/sysctl.conf
+    printf 'net.ipv4.tcp_adv_win_scale = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_sack = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_dsack = 1\n' >> /etc/sysctl.conf
     printf 'net.ipv4.tcp_mtu_probing = 1\n' >> /etc/sysctl.conf
@@ -304,7 +301,7 @@ do_optimizer() {
     printf '# MP-OPTIMIZER END ────────────────────────────────────────────\n' >> /etc/sysctl.conf
 
     sysctl -p >> "$LOG_FILE" 2>&1
-    ok "Kernel profile applied (BBR + fq, ECN off, anti-bloat)."
+    ok "Kernel profile applied (Anti-Bufferbloat + Auto-Corking)."
 
     # ── FILE DESCRIPTORS ─────────────────────────────────────
     info "Raising file descriptor limits to 1M..."
@@ -332,25 +329,34 @@ do_optimizer() {
     for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
         [ -f "$cpu" ] && echo performance > "$cpu" 2>/dev/null
     done
-    ok "CPU governor → performance (where supported)"
+    ok "CPU governor → performance"
 
-    # ── NIC TUNING ───────────────────────────────────────────
-    info "Tuning network interface..."
+    # ── NIC TUNING (Anti-Bufferbloat) ────────────────────────
+    info "Tuning network interface queue..."
     IFACE=$(ip route | grep default | awk '{print $5}' | head -1)
     if [ -n "$IFACE" ]; then
-        ip link set "$IFACE" txqueuelen 10000 2>/dev/null || true
+        ip link set "$IFACE" txqueuelen 1000 2>/dev/null || true
         if command -v ethtool >/dev/null 2>&1; then
-            ethtool -G "$IFACE" rx 4096 tx 4096 2>/dev/null || true
+            ethtool -G "$IFACE" rx 2048 tx 2048 2>/dev/null || true
             ethtool -K "$IFACE" gso off 2>/dev/null || true
             ethtool -K "$IFACE" tso off 2>/dev/null || true
         fi
-        ok "NIC $IFACE → txqueuelen 10000, GSO/TSO off"
+        ok "NIC $IFACE → txqueuelen 1000 (Bufferbloat fixed)"
     fi
+
+    # ── MSS CLAMPING (MCI LTE DPI / GTP-U FIX) ───────────────
+    info "Applying TCP MSS Clamping for MCI LTE MTU compatibility..."
+    iptables -t mangle -D FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+    iptables -t mangle -D OUTPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
+    
+    iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+    iptables -t mangle -A OUTPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360
+    ok "TCP MSS clamped to 1360 bytes safely."
 
     # ── IRQ BALANCE ──────────────────────────────────────────
     systemctl enable irqbalance >> "$LOG_FILE" 2>&1
     systemctl start  irqbalance >> "$LOG_FILE" 2>&1
-    ok "IRQ balancing active across all cores."
+    ok "IRQ balancing active."
 
     # ── I/O SCHEDULER ────────────────────────────────────────
     info "Optimizing I/O scheduler..."
@@ -473,7 +479,7 @@ do_optimizer() {
     netfilter-persistent save >> "$LOG_FILE" 2>&1 || true
     ok "DNS firewall active (Docker-safe)."
 
-    # ── UFW ──────────────────────────────────────────────────
+    # ── UFW & BOOT ───────────────────────────────────────────
     info "Configuring UFW..."
     SSH_PORT=$(main_port)
     ufw allow "$SSH_PORT/tcp" >> "$LOG_FILE" 2>&1 || true
@@ -482,9 +488,8 @@ do_optimizer() {
     ufw allow 2053/tcp >> "$LOG_FILE" 2>&1 || true
     ufw allow 2096/tcp >> "$LOG_FILE" 2>&1 || true
     ufw --force enable >> "$LOG_FILE" 2>&1 || true
-    ok "UFW: 22, 80, 443, 2053, 2096 open."
+    ok "UFW configured."
 
-    # ── FAIL2BAN ─────────────────────────────────────────────
     info "Configuring fail2ban..."
     {
         printf '[DEFAULT]\n'
@@ -494,9 +499,8 @@ do_optimizer() {
     } > /etc/fail2ban/jail.d/mp-defaults.conf
     systemctl enable fail2ban >> "$LOG_FILE" 2>&1
     systemctl restart fail2ban >> "$LOG_FILE" 2>&1
-    ok "fail2ban → SSH brute force protection active."
+    ok "fail2ban active."
 
-    # ── BOOT PERSISTENCE ─────────────────────────────────────
     [ -f /etc/rc.local ] || printf '#!/bin/bash\nexit 0\n' > /etc/rc.local
     chmod +x /etc/rc.local
     sed -i '/# MP-OPTIMIZER BOOT/,/# MP-OPTIMIZER BOOT END/d' /etc/rc.local
@@ -507,33 +511,26 @@ do_optimizer() {
         printf 'for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do\n'
         printf '    [ -f "$cpu" ] && echo performance > "$cpu" 2>/dev/null\n'
         printf 'done\n'
-        printf 'BOOT_IFACE=$(ip route | awk "/^default/{print $5; exit}" 2>/dev/null); [ -n "$BOOT_IFACE" ] && ip link set "$BOOT_IFACE" txqueuelen 10000 2>/dev/null || true\n'
-        printf '[ -f /etc/iptables/rules.v4 ] && iptables-restore  < /etc/iptables/rules.v4 2>/dev/null || true\n'
+        printf 'BOOT_IFACE=$(ip route | awk "/^default/{print $5; exit}" 2>/dev/null); [ -n "$BOOT_IFACE" ] && ip link set "$BOOT_IFACE" txqueuelen 1000 2>/dev/null || true\n'
+        printf '[ -f /etc/iptables/rules.v4 ] && iptables-restore < /etc/iptables/rules.v4 2>/dev/null || true\n'
         printf '[ -f /etc/iptables/rules.v6 ] && ip6tables-restore < /etc/iptables/rules.v6 2>/dev/null || true\n'
         printf '# MP-OPTIMIZER BOOT END\n'
         printf 'exit 0\n'
     } >> /etc/rc.local
 
-    BBR=$(sysctl net.ipv4.tcp_congestion_control 2>/dev/null | awk '{print $3}')
     echo ""
     sep
     echo -e "  ${GREEN}✓ ULTRA OPTIMIZER COMPLETE${NC}"
     sep
-    echo -e "  ${WHITE}BBR         ${NC} $BBR"
-    echo -e "  ${WHITE}Qdisc       ${NC} fq (no CAKE overhead)"
-    echo -e "  ${WHITE}ECN         ${NC} OFF (middlebox/ISP safe)"
-    echo -e "  ${WHITE}Anti-bloat  ${NC} notsent_lowat=16384 (smooth video)"
-    echo -e "  ${WHITE}Buffers     ${NC} 64MB max (fast + memory efficient)"
-    echo -e "  ${WHITE}FD Limit    ${NC} 1,048,576"
-    echo -e "  ${WHITE}DNS         ${NC} Locked + iptables firewalled"
-    echo -e "  ${WHITE}Docker      ${NC} Safe (non-destructive rules)"
-    echo -e "  ${WHITE}Fail2ban    ${NC} Active"
-    echo -e "  ${WHITE}Ports open  ${NC} $SSH_PORT, 80, 443, 2053, 2096"
-    echo ""
-    echo -e "  ${WHITE}Boot persist${NC} sysctl + iptables + CPU + NIC restored on reboot"
-    echo -e "  ${YELLOW}→ Reboot recommended for full effect.${NC}"
+    echo -e "  ${WHITE}Buffers (wmem)  ${NC} 16MB max (Prevents ACK Starvation)"
+    echo -e "  ${WHITE}Queue (txqlen)  ${NC} 1000 (Prevents Cellular Bufferbloat)"
+    echo -e "  ${WHITE}MSS Clamping    ${NC} 1360 Bytes (MCI LTE MTU Fix)"
+    echo -e "  ${WHITE}Auto-Corking    ${NC} ON (Saves Upload Bandwidth)"
+    echo -e "  ${WHITE}DNS Firewall    ${NC} Locked & Active"
+    echo -e "  ${WHITE}Boot persist    ${NC} Rules restored on reboot"
+    echo -e "  ${YELLOW}→ Reboot highly recommended for full effect.${NC}"
     sep
-    log "Optimizer completed"
+    log "Optimizer completed (MCI/Asymmetric ready)"
     pause
 }
 
@@ -1063,6 +1060,11 @@ do_factory_reset() {
     ip6tables -D OUTPUT -o lo -j ACCEPT 2>/dev/null || true
     ip6tables -D OUTPUT -p udp --dport 53 -j DROP 2>/dev/null || true
     ip6tables -D OUTPUT -p tcp --dport 53 -j DROP 2>/dev/null || true
+    
+    # Remove MSS Clamping rules on reset
+    iptables -t mangle -D FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+    iptables -t mangle -D OUTPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
+    
     iptables-save  > /etc/iptables/rules.v4 2>/dev/null || true
     ip6tables-save > /etc/iptables/rules.v6 2>/dev/null || true
     chattr -i /etc/resolv.conf 2>/dev/null || true
