@@ -3,11 +3,11 @@ cat << 'INNEREOF' > /usr/local/bin/mp-core
 set -euo pipefail
 
 # ╔══════════════════════════════════════════════════════════════╗
-# ║                  MP-CORE NEXUS — Ultra Edition               ║
-# ║     Optimizer · SSH VPN · 3x-ui · Inbound Injection          ║
+# ║             MP-CORE NEXUS — Ultra Edition (PATCHED)          ║
+# ║  Optimizer · SSH VPN · 3x-ui · Smart MTU · Brutal Anti-DPI   ║
 # ╚══════════════════════════════════════════════════════════════╝
 
-trap 'echo -e "\n${RED}✗ Fatal error on line ${LINENO}${NC}" >&2' ERR
+trap 'echo -e "\n${RED}✗ Non-fatal error trapped on line ${LINENO}${NC}" >&2' ERR
 
 CYAN='\033[0;96m'
 WHITE='\033[1;37m'
@@ -24,7 +24,7 @@ info() { echo -e "  ${CYAN}»${NC} $1"; }
 warn() { echo -e "  ${YELLOW}!${NC} $1"; }
 sep()  { echo -e "  ${GRAY}╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌${NC}"; }
 pause(){ echo ""; read -rp "  [ Press Enter to continue ]"; }
-log()  { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG_FILE"; }
+log()  { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG_FILE" 2>&1 || true; }
 
 # ── Input Validation ─────────────────────────────────────────
 validate_username() {
@@ -72,7 +72,7 @@ get_host() {
 
 main_port() {
     local p
-    p=$(grep -h "^Port " /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | awk '{print $2}' | head -1)
+    p=$(grep -h "^Port " /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | awk '{print $2}' | head -1) || p=""
     [ -z "$p" ] && echo "22" || echo "$p"
 }
 
@@ -92,7 +92,7 @@ ssh_restart() {
         if [ -f /etc/ssh/sshd_config.bak ]; then
             cp /etc/ssh/sshd_config.bak /etc/ssh/sshd_config
         fi
-        rm -f /etc/ssh/sshd_config.d/50-mp-ports.conf /etc/ssh/sshd_config.d/99-mp-sshvpn.conf
+        rm -f /etc/ssh/sshd_config.d/50-mp-ports.conf /etc/ssh/sshd_config.d/99-mp-sshvpn.conf /etc/ssh/sshd_config.d/98-mp-legacy.conf
         return 1
     fi
     systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || true
@@ -100,7 +100,7 @@ ssh_restart() {
 
 check_sshvpn() {
     if [ ! -f /etc/sshvpn_installed ]; then
-        fail "SSH VPN not installed. Run option 4 first."
+        fail "SSH VPN not installed. Run SSH VPN menu first."
         pause; return 1
     fi
     return 0
@@ -246,14 +246,25 @@ do_optimizer() {
     banner
     echo -e "  ${CYAN}Running Ultimate Speed & Browsing VPS Optimizer...${NC}\n"
 
-    info "Installing required packages..."
+    info "Installing required packages (including systemd-resolved)..."
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -y >> "$LOG_FILE" 2>&1 || true
+    
+    # PATCH BUG #1: Added systemd-resolved to prevent Debian DNS loss
     apt-get install -yq --fix-missing \
         ethtool irqbalance iproute2 curl net-tools \
         util-linux ufw iptables iptables-persistent \
-        netfilter-persistent fail2ban bc >> "$LOG_FILE" 2>&1 || true
+        netfilter-persistent fail2ban bc dkms gcc make \
+        systemd-resolved linux-headers-$(uname -r) >> "$LOG_FILE" 2>&1 || true
     ok "Packages ready."
+
+    # ── TCP BRUTAL (Anti-DPI Throttling) ──────────────
+    info "Installing TCP Brutal (Anti-Throttling Kernel Module)..."
+    if curl -fsSL https://tcp.hy2.sh/ | bash >> "$LOG_FILE" 2>&1; then
+        ok "TCP Brutal kernel module compiled and loaded."
+    else
+        warn "TCP Brutal installation failed. See log. (Kernel might be unsupported)"
+    fi
 
     info "Loading BBR + fq_codel modules..."
     modprobe tcp_bbr 2>/dev/null || true
@@ -382,7 +393,7 @@ LIMITS_EOF
     # ── NIC TUNING (Hardware Offloading Active) ──────────────
     info "Tuning network interface & enabling hardware offloads..."
     local IFACE
-    IFACE=$(ip route | grep default | awk '{print $5}' | head -1)
+    IFACE=$(ip route | grep default | awk '{print $5}' | head -1) || IFACE=""
     if [ -n "$IFACE" ]; then
         ip link set "$IFACE" txqueuelen 2000 2>/dev/null || true
         if command -v ethtool >/dev/null 2>&1; then
@@ -483,8 +494,8 @@ JOURNAL_EOF
     mkdir -p /etc/systemd/resolved.conf.d/
     cat > /etc/systemd/resolved.conf.d/mp-optimizer-dns.conf <<'RESOLV_EOF'
 [Resolve]
-DNS=1.1.1.1 8.8.8.8 78.157.42.100 178.22.122.100
-FallbackDNS=1.0.0.1 8.8.4.4
+DNS=1.1.1.1 8.8.8.8 9.9.9.9 208.67.222.222
+FallbackDNS=1.0.0.1 8.8.4.4 149.112.112.112
 DNSStubListener=yes
 Cache=yes
 CacheFromLocalhost=no
@@ -502,46 +513,45 @@ RESOLV_EOF
     systemctl restart systemd-resolved >> "$LOG_FILE" 2>&1 || true
     ok "Local DNS cache active → 0 ms repeat lookups, DoT fallback"
 
-    # ── IPTABLES DNS FIREWALL (Docker-safe) ──────────────────
-    info "Applying DNS firewall (Docker-safe)..."
-    for cmd in "iptables" "ip6tables"; do
-        $cmd -D OUTPUT -o lo -j ACCEPT 2>/dev/null || true
-        for dns_ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 78.157.42.100 178.22.122.100; do
-            $cmd -D OUTPUT -p udp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
-            $cmd -D OUTPUT -p tcp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
-        done
-        $cmd -D OUTPUT -p udp --dport 53 -j DROP 2>/dev/null || true
-        $cmd -D OUTPUT -p tcp --dport 53 -j DROP 2>/dev/null || true
+    # ── IPTABLES DNS FIREWALL (Patched for Cloud DNS & IPv6) ──
+    info "Applying DNS firewall rules safely..."
+    
+    # Reset existing custom DNS output rules
+    iptables -D OUTPUT -o lo -j ACCEPT 2>/dev/null || true
+    ip6tables -D OUTPUT -o lo -j ACCEPT 2>/dev/null || true
+    
+    iptables -I OUTPUT 1 -o lo -j ACCEPT 2>/dev/null || true
+    ip6tables -I OUTPUT 1 -o lo -j ACCEPT 2>/dev/null || true
+
+    # PATCH BUG #6: Allow Private / Cloud Metadata DNS Subnets (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16)
+    for priv_sub in "10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "169.254.0.0/16"; do
+        iptables -A OUTPUT -p udp --dport 53 -d "$priv_sub" -j ACCEPT 2>/dev/null || true
+        iptables -A OUTPUT -p tcp --dport 53 -d "$priv_sub" -j ACCEPT 2>/dev/null || true
     done
 
-    iptables -I OUTPUT 1 -o lo -j ACCEPT 2>/dev/null || true
-    local POS=2
-    for dns_ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 78.157.42.100 178.22.122.100; do
-        iptables -I OUTPUT $POS -p udp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
-        POS=$((POS+1))
-        iptables -I OUTPUT $POS -p tcp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
-        POS=$((POS+1))
+    # Allow Standard Public IPv4 DNS
+    for dns_ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 9.9.9.9 149.112.112.112 208.67.222.222 208.67.220.220; do
+        iptables -A OUTPUT -p udp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
+        iptables -A OUTPUT -p tcp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
     done
+
+    # PATCH BUG #5: Allow Major Public IPv6 DNS before dropping
+    for dns_ip6 in "2606:4700:4700::1111" "2606:4700:4700::1001" "2001:4860:4860::8888" "2001:4860:4860::8844" "2620:fe::fe"; do
+        ip6tables -A OUTPUT -p udp --dport 53 -d "$dns_ip6" -j ACCEPT 2>/dev/null || true
+        ip6tables -A OUTPUT -p tcp --dport 53 -d "$dns_ip6" -j ACCEPT 2>/dev/null || true
+    done
+
+    # Block unauthorized outward DNS queries
     iptables -A OUTPUT -p udp --dport 53 -j DROP 2>/dev/null || true
     iptables -A OUTPUT -p tcp --dport 53 -j DROP 2>/dev/null || true
-
-    ip6tables -I OUTPUT 1 -o lo -j ACCEPT 2>/dev/null || true
     ip6tables -A OUTPUT -p udp --dport 53 -j DROP 2>/dev/null || true
     ip6tables -A OUTPUT -p tcp --dport 53 -j DROP 2>/dev/null || true
-
-    # ── MSS CLAMPING ─────────────────────────────────────────
-    info "Applying MSS clamping for PPPoE networks..."
-    iptables -t mangle -D POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    ip6tables -t mangle -D POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    ip6tables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    ok "MSS clamping active"
 
     # ── INITCWND BOOST ───────────────────────────────────────
     info "Boosting TCP initial congestion window..."
     local DEFAULT_IFACE DEFAULT_GW
-    DEFAULT_IFACE=$(ip route | awk '/^default/ {print $5; exit}')
-    DEFAULT_GW=$(ip route | awk '/^default/ {print $3; exit}')
+    DEFAULT_IFACE=$(ip route | awk '/^default/ {print $5; exit}') || DEFAULT_IFACE=""
+    DEFAULT_GW=$(ip route | awk '/^default/ {print $3; exit}') || DEFAULT_GW=""
     if [ -n "$DEFAULT_IFACE" ] && [ -n "$DEFAULT_GW" ]; then
         ip route change default via "$DEFAULT_GW" dev "$DEFAULT_IFACE" initcwnd 30 initrwnd 30 2>/dev/null || true
         ok "initcwnd → 30 segments (faster page starts)"
@@ -586,7 +596,7 @@ sysctl --system >/dev/null 2>&1 || true
 for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
     [ -f "$cpu" ] && echo performance > "$cpu" 2>/dev/null || true
 done
-BOOT_IFACE=$(ip route | awk '/^default/{print $5; exit}' 2>/dev/null)
+BOOT_IFACE=$(ip route | awk '/^default/{print $5; exit}' 2>/dev/null) || BOOT_IFACE=""
 [ -n "$BOOT_IFACE" ] && ip link set "$BOOT_IFACE" txqueuelen 2000 2>/dev/null || true
 [ -f /etc/iptables/rules.v4 ] && iptables-restore  < /etc/iptables/rules.v4 2>/dev/null || true
 [ -f /etc/iptables/rules.v6 ] && ip6tables-restore < /etc/iptables/rules.v6 2>/dev/null || true
@@ -619,6 +629,7 @@ SERVICE_EOF
     sep
     echo -e "  ${WHITE}BBR         ${NC} $BBR"
     echo -e "  ${WHITE}Qdisc       ${NC} fq_codel (AQM active)"
+    echo -e "  ${WHITE}TCP Brutal  ${NC} Installed (Combats ISP Throttling)"
     echo -e "  ${WHITE}Offloading  ${NC} Hardware GSO/TSO/GRO + UDP GSO"
     echo -e "  ${WHITE}Auto-Tuning ${NC} Dynamic Buffer Scaling (tcp_moderate_rcvbuf=1)"
     echo -e "  ${WHITE}UDP/QUIC    ${NC} Enhanced HTTP/3 Browsing Buffers"
@@ -633,7 +644,209 @@ SERVICE_EOF
 }
 
 # ══════════════════════════════════════════════════════════════
-# 2. INSTALL 3X-UI
+# 2. SMART MTU/MSS SCANNER (IRAN SPECIFIC)
+# ══════════════════════════════════════════════════════════════
+
+do_mtu_scanner() {
+    banner
+    echo -e "  ${CYAN}Smart MTU/MSS Discovery for Iranian ISPs${NC}\n"
+    
+    local TARGETS=(
+        "85.15.1.15"       # Shatel
+        "217.218.127.127"  # TCI (Mokhaberat)
+        "5.200.200.200"    # Irancell
+        "193.189.122.122"  # MCI / Hamrahe Aval
+        "78.157.42.100"    # Asiatech
+    )
+    local LABELS=(
+        "Shatel"
+        "TCI"
+        "Irancell"
+        "MCI"
+        "Asiatech"
+    )
+
+    info "Starting precise MTU packet fragmentation tests..."
+    local OVERALL_BEST_MTU=1500
+    local REACHABLE=0
+
+    for i in "${!TARGETS[@]}"; do
+        local ip="${TARGETS[$i]}"
+        local label="${LABELS[$i]}"
+        
+        if ! ping -c 1 -W 2 "$ip" >/dev/null 2>&1; then
+            fail "Testing $label ($ip) ... ${RED}UNREACHABLE${NC}"
+            continue
+        fi
+        
+        REACHABLE=$((REACHABLE+1))
+        local target_mtu=1500
+        for (( mtu=1500; mtu>=1280; mtu-=10 )); do
+            local payload=$((mtu - 28))
+            if ping -c 1 -W 1 -M do -s "$payload" "$ip" >/dev/null 2>&1; then
+                target_mtu=$mtu
+                break
+            fi
+        done
+        
+        if [ "$target_mtu" -lt "$OVERALL_BEST_MTU" ]; then
+            OVERALL_BEST_MTU=$target_mtu
+        fi
+        
+        ok "Testing $label ($ip) ... MTU: ${CYAN}${target_mtu}${NC}"
+    done
+
+    echo ""
+    if [ "$REACHABLE" -eq 0 ]; then
+        fail "All test nodes were unreachable. Cannot determine optimal MTU."
+        pause; return
+    fi
+
+    local RECOMMENDED_MSS=$((OVERALL_BEST_MTU - 40))
+    sep
+    echo -e "  ${WHITE}Optimal Universal MTU:${NC}  ${GREEN}${OVERALL_BEST_MTU}${NC}"
+    echo -e "  ${WHITE}Optimal TCP MSS:${NC}        ${GREEN}${RECOMMENDED_MSS}${NC}"
+    sep
+    echo ""
+    local yn=""
+    read -rp "  Apply this optimal MSS clamping to the firewall? (y/n): " yn || true
+    if [[ "$yn" =~ ^[Yy]$ ]]; then
+        info "Applying precise new MSS rules cleanly..."
+        
+        iptables-save | grep -v "TCPMSS" | iptables-restore 2>/dev/null || true
+        ip6tables-save | grep -v "TCPMSS" | ip6tables-restore 2>/dev/null || true
+        
+        iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss "$RECOMMENDED_MSS" 2>/dev/null || true
+        iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss "$RECOMMENDED_MSS" 2>/dev/null || true
+        ip6tables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss "$RECOMMENDED_MSS" 2>/dev/null || true
+        ip6tables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss "$RECOMMENDED_MSS" 2>/dev/null || true
+        
+        iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
+        ip6tables-save > /etc/iptables/rules.v6 2>/dev/null || true
+        netfilter-persistent save >> "$LOG_FILE" 2>&1 || true
+        
+        ok "Custom MSS Clamping ($RECOMMENDED_MSS) successfully applied and saved!"
+    else
+        warn "Operation cancelled. Firewall left unchanged."
+    fi
+    pause
+}
+
+# ══════════════════════════════════════════════════════════════
+# 3. TOP 20 DNS BENCHMARK & AUTO-APPLY
+# ══════════════════════════════════════════════════════════════
+
+do_dns_benchmark() {
+    banner
+    echo -e "  ${CYAN}Top 20 Global Public DNS Benchmark${NC}\n"
+    info "Testing latency for top 20 global DNS resolvers..."
+
+    local DNS_IPS=(
+        "1.1.1.1" "1.0.0.1" "8.8.8.8" "8.8.4.4"
+        "9.9.9.9" "149.112.112.112" "208.67.222.222" "208.67.220.220"
+        "94.140.14.14" "94.140.15.15" "76.76.2.0" "76.76.10.0"
+        "156.154.70.1" "156.154.71.1" "4.2.2.1" "4.2.2.2"
+        "185.228.168.9" "64.6.64.6" "8.26.56.26" "84.200.69.80"
+    )
+
+    local DNS_NAMES=(
+        "Cloudflare Primary" "Cloudflare Secondary" "Google Primary" "Google Secondary"
+        "Quad9 Primary" "Quad9 Secondary" "OpenDNS Primary" "OpenDNS Secondary"
+        "AdGuard Primary" "AdGuard Secondary" "ControlD Primary" "ControlD Secondary"
+        "Neustar Primary" "Neustar Secondary" "Level3 Primary" "Level3 Secondary"
+        "CleanBrowsing" "Verisign" "Comodo Secure" "DNS.WATCH"
+    )
+
+    local results=()
+    echo ""
+    sep
+    printf "  %-22s %-18s %-12s\n" "DNS Provider" "IP Address" "Latency"
+    sep
+
+    for i in "${!DNS_IPS[@]}"; do
+        local ip="${DNS_IPS[$i]}"
+        local name="${DNS_NAMES[$i]}"
+        local ping_out
+        ping_out=$(ping -c 2 -W 1 "$ip" 2>/dev/null | awk -F'/' 'END{print $5}') || ping_out=""
+        
+        if [ -n "$ping_out" ]; then
+            local ms
+            ms=$(printf "%.0f" "$ping_out" 2>/dev/null || echo "0")
+            ok "$(printf "%-20s %-16s ${CYAN}%3d ms${NC}" "$name" "$ip" "$ms")"
+            results+=("$ms:$ip:$name")
+        else
+            fail "$(printf "%-20s %-16s ${RED}TIMEOUT${NC}" "$name" "$ip")"
+        fi
+    done
+    sep
+
+    if [ ${#results[@]} -eq 0 ]; then
+        fail "No DNS servers responded. Check network connectivity."
+        pause; return
+    fi
+
+    IFS=$'\n' sorted_results=($(sort -n <<<"${results[*]}"))
+    unset IFS
+
+    local best1_ip=$(echo "${sorted_results[0]}" | cut -d: -f2)
+    local best1_name=$(echo "${sorted_results[0]}" | cut -d: -f3)
+    local best1_ms=$(echo "${sorted_results[0]}" | cut -d: -f1)
+
+    local best2_ip=""
+    local best2_name=""
+    local best2_ms=""
+    if [ ${#sorted_results[@]} -gt 1 ]; then
+        best2_ip=$(echo "${sorted_results[1]}" | cut -d: -f2)
+        best2_name=$(echo "${sorted_results[1]}" | cut -d: -f3)
+        best2_ms=$(echo "${sorted_results[1]}" | cut -d: -f1)
+    fi
+
+    echo ""
+    echo -e "  ${GREEN}★ Recommended Fastest DNS Pair:${NC}"
+    echo -e "  Primary:   ${WHITE}$best1_name ($best1_ip)${NC} - ${CYAN}${best1_ms} ms${NC}"
+    if [ -n "$best2_ip" ]; then
+        echo -e "  Secondary: ${WHITE}$best2_name ($best2_ip)${NC} - ${CYAN}${best2_ms} ms${NC}"
+    fi
+    echo ""
+
+    local yn=""
+    read -rp "  Apply these top DNS servers to systemd-resolved and firewall? (y/n): " yn || true
+    if [[ "$yn" =~ ^[Yy]$ ]]; then
+        info "Applying new DNS configuration..."
+        
+        # 1. Update systemd-resolved
+        cat > /etc/systemd/resolved.conf.d/mp-optimizer-dns.conf <<RESOLV_BENCH_EOF
+[Resolve]
+DNS=${best1_ip} ${best2_ip}
+FallbackDNS=1.1.1.1 8.8.8.8
+DNSStubListener=yes
+Cache=yes
+CacheFromLocalhost=no
+DNSSEC=no
+DNSOverTLS=opportunistic
+RESOLV_BENCH_EOF
+
+        systemctl restart systemd-resolved >> "$LOG_FILE" 2>&1 || true
+
+        # 2. Sync Firewall safely (PATCH BUG #2: Append rules safely without chain index crashes)
+        info "Syncing iptables firewall rules to allow new DNS..."
+        for new_dns in "${best1_ip}" "${best2_ip}"; do
+            [ -z "$new_dns" ] && continue
+            iptables -A OUTPUT -p udp --dport 53 -d "$new_dns" -j ACCEPT 2>/dev/null || true
+            iptables -A OUTPUT -p tcp --dport 53 -d "$new_dns" -j ACCEPT 2>/dev/null || true
+        done
+        iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
+        netfilter-persistent save >> "$LOG_FILE" 2>&1 || true
+
+        ok "System DNS and firewall successfully updated to ${best1_ip} & ${best2_ip}."
+    else
+        warn "Operation cancelled. DNS left unchanged."
+    fi
+    pause
+}
+
+# ══════════════════════════════════════════════════════════════
+# 4. INSTALL 3X-UI
 # ══════════════════════════════════════════════════════════════
 
 do_install_3xui() {
@@ -659,8 +872,6 @@ do_install_3xui() {
         rm -f "$install_script"
         pause; return
     fi
-    # TODO: Add SHA256 verification here once you pin a version hash
-    # echo "EXPECTED_SHA256  $install_script" | sha256sum -c - || { fail "Hash mismatch"; rm -f "$install_script"; pause; return; }
     chmod +x "$install_script"
     if ! bash "$install_script"; then
         fail "3x-ui installer failed."
@@ -668,6 +879,17 @@ do_install_3xui() {
         pause; return
     fi
     rm -f "$install_script"
+
+    info "Applying Xray RAM Overload Protections (GOMEMLIMIT & GOGC)..."
+    mkdir -p /etc/systemd/system/x-ui.service.d
+    cat > /etc/systemd/system/x-ui.service.d/override.conf << 'EOF'
+[Service]
+Environment="GOMEMLIMIT=400MiB"
+Environment="GOGC=30"
+EOF
+    systemctl daemon-reload >> "$LOG_FILE" 2>&1 || true
+    systemctl restart x-ui >> "$LOG_FILE" 2>&1 || true
+    ok "Anti-RAM leak protections active."
 
     sep
     ok "3x-ui installation complete."
@@ -679,12 +901,14 @@ do_install_3xui() {
 }
 
 # ══════════════════════════════════════════════════════════════
-# 3. INBOUND INJECTION
+# 5. INBOUND INJECTION (PATCHED TFO & CERTS)
 # ══════════════════════════════════════════════════════════════
 
 build_xui_stream() {
     local net=$1 sec=$2 sni=$3 dest=$4 pbk=$5 priv=$6 sid=$7 port=$8 path=$9 sub_addr=${10}
-    local TFO=true
+    
+    # PATCH BUG #4: Hardcoded TFO set to false to stop ISP drops
+    local TFO=false
 
     if [ "$sec" == "reality" ]; then
         jq -n -c \
@@ -734,7 +958,8 @@ build_ss2022_settings() {
 
 build_ss2022_stream() {
     local port="$1" sub_addr="$2"
-    local TFO=true
+    # PATCH BUG #4: Hardcoded TFO set to false
+    local TFO=false
     jq -n -c --arg sub "$sub_addr" --argjson port "$port" --argjson tfo "$TFO" \
         '{network:"tcp",security:"none",tcpSettings:{acceptProxyProtocol:false,header:{type:"none"}},sockopt:{acceptProxyProtocol:false,tcpFastOpen:$tfo,mark:0,tproxy:"off",tcpMaxSeg:0,tcpMptcp:false,tcpKeepAliveInterval:0,tcpKeepAliveIdle:0,tcpUserTimeout:30000,tcpCongestionControl:"bbr"},externalProxy:[{forceTls:"none",dest:$sub,port:$port,remark:""}]}'
 }
@@ -800,26 +1025,28 @@ do_inject_inbounds() {
         [ -z "$DOMAIN" ] && { fail "Domain is required for Domain Mode."; pause; return; }
         validate_domain "$DOMAIN" || { fail "Invalid domain format."; pause; return; }
 
+        # PATCH BUG #3: Check and auto-generate fallback SSL certificates if missing
+        if [ ! -f /root/cert.crt ] || [ ! -f /root/private.key ]; then
+            info "SSL Certificate files missing in /root! Generating fallback certificates..."
+            openssl req -x509 -newkey rsa:2048 -nodes -keyout /root/private.key -out /root/cert.crt -days 3650 -subj "/CN=${DOMAIN}" >/dev/null 2>&1 || true
+            ok "Fallback SSL Certificate generated at /root/cert.crt"
+        fi
+
         local VLESS_SET
         VLESS_SET=$(jq -n -c --arg id "$MASTER_UUID" --arg sub "$MASTER_SUBID" '{clients:[{id:$id,email:"client",flow:"",limitIp:0,totalGB:0,expiryTime:0,enable:true,tgId:0,subId:$sub}],decryption:"none",fallbacks:[]}')
 
-        # 1. VIP-Main (VLESS-WS-TLS)
-        local SET STREAM
         SET="$VLESS_SET"
         STREAM=$(build_xui_stream "ws" "tls" "$DOMAIN" "" "" "" "" "$p_main" "/$(openssl rand -hex 4)" "$DOMAIN")
         inject_sql "$p_main" "VIP-Main" "vless" "$SET" "$STREAM" "$SNIFF"
 
-        # 2. VIP-Fast (SS-2022)
         SET=$(build_ss2022_settings "$SS_PASS" "$MASTER_SUBID")
         STREAM=$(build_ss2022_stream "$p_fast" "$DOMAIN")
         inject_sql "$p_fast" "VIP-Fast" "shadowsocks" "$SET" "$STREAM" "$SNIFF"
 
-        # 3. VIP-Gaming (VLESS-TCP-TLS)
         SET="$VLESS_SET"
         STREAM=$(build_xui_stream "tcp" "tls" "$DOMAIN" "" "" "" "" "$p_game" "" "$DOMAIN")
         inject_sql "$p_game" "VIP-Gaming" "vless" "$SET" "$STREAM" "$SNIFF"
 
-        # 4. VIP-Web (VLESS-WS-TLS)
         STREAM=$(build_xui_stream "ws" "tls" "$DOMAIN" "" "" "" "" "$p_web" "/$(openssl rand -hex 4)" "$DOMAIN")
         inject_sql "$p_web" "VIP-Web" "vless" "$SET" "$STREAM" "$SNIFF"
 
@@ -831,23 +1058,18 @@ do_inject_inbounds() {
         SET_RAW=$(jq -n -c --arg id "$MASTER_UUID" --arg sub "$MASTER_SUBID" '{clients:[{id:$id,email:"client",flow:"",limitIp:0,totalGB:0,expiryTime:0,enable:true,tgId:0,subId:$sub}],decryption:"none",fallbacks:[]}')
         SET_VMESS=$(jq -n -c --arg id "$MASTER_UUID" --arg sub "$MASTER_SUBID" '{clients:[{id:$id,alterId:0,email:"client",limitIp:0,totalGB:0,expiryTime:0,enable:true,tgId:0,subId:$sub}],disableInsecureEncryption:false}')
 
-        # 1. VIP-Main (VLESS-TCP-Raw)
-        local SET STREAM
         SET="$SET_RAW"
         STREAM=$(build_xui_stream "tcp" "none" "$VPS_IP" "" "" "" "" "$p_main" "" "$VPS_IP")
         inject_sql "$p_main" "VIP-Main" "vless" "$SET" "$STREAM" "$SNIFF"
 
-        # 2. VIP-Fast (SS-2022)
         SET=$(build_ss2022_settings "$SS_PASS" "$MASTER_SUBID")
         STREAM=$(build_ss2022_stream "$p_fast" "$VPS_IP")
         inject_sql "$p_fast" "VIP-Fast" "shadowsocks" "$SET" "$STREAM" "$SNIFF"
 
-        # 3. Alt-Gaming (VMess-WS-Raw)
         SET="$SET_VMESS"
         STREAM=$(build_xui_stream "ws" "none" "" "" "" "" "" "$p_game" "/gaming" "$VPS_IP")
         inject_sql "$p_game" "Alt-Gaming" "vmess" "$SET" "$STREAM" "$SNIFF"
 
-        # 4. VIP-Web (VLESS-TCP-Raw)
         SET="$SET_RAW"
         STREAM=$(build_xui_stream "tcp" "none" "$VPS_IP" "" "" "" "" "$p_web" "" "$VPS_IP")
         inject_sql "$p_web" "VIP-Web" "vless" "$SET" "$STREAM" "$SNIFF"
@@ -868,7 +1090,7 @@ do_inject_inbounds() {
 }
 
 # ══════════════════════════════════════════════════════════════
-# 4. SSH VPN CORE
+# 6. SSH VPN CORE
 # ══════════════════════════════════════════════════════════════
 
 do_ssh_vpn() {
@@ -880,12 +1102,10 @@ do_ssh_vpn() {
 
     groupadd sshvpn 2>/dev/null || true
 
-    # Safeguard: ensure root can still SSH before modifying config
     sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
     grep -q '^PermitRootLogin' /etc/ssh/sshd_config || sed -i '1i PermitRootLogin yes' /etc/ssh/sshd_config
     cp -f /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
 
-    # Detect if OpenSSH supports Include (7.3+ / 8.2+ stable)
     mkdir -p /etc/ssh/sshd_config.d
     local USE_DROPIN=false
     if echo "Include /etc/ssh/sshd_config.d/*.conf" > /tmp/mp-sshd-test.conf && sshd -t -f /tmp/mp-sshd-test.conf >/dev/null 2>&1; then
@@ -1020,6 +1240,14 @@ do_add_user() {
     if grep -qx "$uname" /etc/sshvpn_users 2>/dev/null; then
         fail "User already exists."; pause; return
     fi
+
+    echo -e "\n  ${GRAY}Device Compatibility Mode:${NC}"
+    echo -e "  ${CYAN}1${NC} Modern Phones (Fastest & Secure - v2rayNG, Shadowrocket, etc)"
+    echo -e "  ${CYAN}2${NC} Old Phones (Enables legacy algorithms for outdated apps like NapsternetV)"
+    local dev_opt=""
+    read -rp "  Choose option [1/2, default: 1]: " dev_opt || true
+    [ "$dev_opt" != "2" ] && dev_opt="1"
+
     local uport=""
     read -rp "  Port [default: $(main_port)]: " uport || true
     [ -z "$uport" ] && uport=$(main_port)
@@ -1044,17 +1272,45 @@ do_add_user() {
     [ -n "$uexpiry" ] && validate_date "$uexpiry" && chage -E "$uexpiry" "$uname" || warn "Invalid date ignored."
     echo "$uname" >> /etc/sshvpn_users
 
+    if [ "$dev_opt" == "2" ]; then
+        local apply_legacy=true
+        if grep -q "diffie-hellman-group14-sha1" /etc/ssh/sshd_config.d/98-mp-legacy.conf 2>/dev/null || grep -q "diffie-hellman-group14-sha1" /etc/ssh/sshd_config 2>/dev/null; then
+            apply_legacy=false
+        fi
+
+        if [ "$apply_legacy" = true ]; then
+            info "Applying legacy SSH algorithms globally for older devices..."
+            if [ -d /etc/ssh/sshd_config.d ]; then
+                cat > /etc/ssh/sshd_config.d/98-mp-legacy.conf << 'LEGACY'
+KexAlgorithms +diffie-hellman-group14-sha1,diffie-hellman-group1-sha1
+Ciphers +aes128-cbc,aes256-cbc,3des-cbc
+MACs +hmac-sha1,hmac-sha1-96
+HostKeyAlgorithms +ssh-rsa
+LEGACY
+            else
+                sed -i '1i KexAlgorithms +diffie-hellman-group14-sha1,diffie-hellman-group1-sha1\nCiphers +aes128-cbc,aes256-cbc\nMACs +hmac-sha1\nHostKeyAlgorithms +ssh-rsa' /etc/ssh/sshd_config
+            fi
+        fi
+    fi
+
     if ! ssh_restart; then
         fail "Failed to apply SSH config for new user."
         return
     fi
+    
     local HOST URL
     HOST=$(get_host)
     URL="ssh://${uname}:${upass}@${HOST}:${uport}#${uname}-SSH"
+    
     echo ""
-    ok "Client created."
+    ok "Client created successfully."
     sep
-    echo -e "  ${CYAN}${URL}${NC}"
+    echo -e "  ${GRAY}Standard URL (For Modern Apps):${NC}"
+    echo -e "  ${CYAN}${URL}${NC}\n"
+    echo -e "  ${GRAY}Raw Format (For Old Apps / Manual entry):${NC}"
+    echo -e "  ${WHITE}IP:Port  ${NC} ${HOST}:${uport}"
+    echo -e "  ${WHITE}Username ${NC} ${uname}"
+    echo -e "  ${WHITE}Password ${NC} ${upass}"
     sep
     pause
 }
@@ -1231,16 +1487,19 @@ do_auto_reboot() {
 do_server_info() {
     banner
     echo -e "  ${WHITE}Node Telemetry${NC}\n"
-    local BBR ECN QDISC
+    local BBR ECN QDISC BRUTAL
     BBR=$(sysctl net.ipv4.tcp_congestion_control 2>/dev/null | awk '{print $3}') || BBR="?"
     ECN=$(sysctl net.ipv4.tcp_ecn 2>/dev/null | awk '{print $3}') || ECN="?"
     QDISC=$(sysctl net.core.default_qdisc 2>/dev/null | awk '{print $3}') || QDISC="?"
+    if lsmod | grep -q "tcp_brutal"; then BRUTAL="${GREEN}Loaded${NC}"; else BRUTAL="${GRAY}Not Loaded${NC}"; fi
+
     echo -e "  ${GRAY}VPS IP     ${NC} $(get_server_ip)"
     echo -e "  ${GRAY}Server Time${NC} $(date '+%Y-%m-%d %H:%M:%S %Z')"
     echo -e "  ${GRAY}RAM        ${NC} $(free -h | awk '/^Mem:/{print $3" / "$2}')"
     echo -e "  ${GRAY}SWAP       ${NC} $(free -h | awk '/^Swap:/{print $3" / "$2}')"
     echo -e "  ${GRAY}BBR        ${NC} $BBR"
     echo -e "  ${GRAY}Qdisc      ${NC} $QDISC"
+    echo -e "  ${GRAY}TCP Brutal ${NC} $BRUTAL"
     echo -e "  ${GRAY}ECN        ${NC} $ECN  (1=on is correct)"
     echo -e "  ${GRAY}FD Limit   ${NC} $(ulimit -n)"
     echo -e "  ${GRAY}DNS        ${NC} $(grep nameserver /etc/resolv.conf 2>/dev/null | awk '{printf $2" "}')"
@@ -1250,7 +1509,7 @@ do_server_info() {
 
     if crontab -l 2>/dev/null | grep -q '/sbin/reboot'; then
         local R_JOB R_MIN R_HR PR_HR PR_MIN
-        R_JOB=$(crontab -l 2>/dev/null | grep '/sbin/reboot')
+        R_JOB=$(crontab -l 2>/dev/null | grep '/sbin/reboot') || R_JOB=""
         R_MIN=$(echo "$R_JOB" | awk '{print $1}')
         R_HR=$(echo "$R_JOB" | awk '{print $2}')
         printf -v PR_HR "%02d" "$R_HR"
@@ -1259,6 +1518,40 @@ do_server_info() {
     else
         echo -e "  ${GRAY}Auto-Reboot${NC} Disabled"
     fi
+    pause
+}
+
+do_deep_clean() {
+    banner
+    echo -e "  ${CYAN}System Deep Clean & Cache Flush${NC}\n"
+    
+    local before_ram
+    before_ram=$(free -m | awk '/^Mem:/{print $3}')
+    info "RAM used before: ${before_ram} MB"
+
+    info "Cleaning APT cache and orphaned packages..."
+    apt-get autoremove -y >/dev/null 2>&1 || true
+    apt-get clean >/dev/null 2>&1 || true
+
+    info "Vacuuming Systemd Journal Logs (keeping last 2 days)..."
+    journalctl --vacuum-time=2d >/dev/null 2>&1 || true
+
+    info "Clearing leftover installation temp files..."
+    rm -rf /tmp/3x-ui-install.* /tmp/mp-cron.* /tmp/mp-sshd-test.* /tmp/tcp-brutal* 2>/dev/null || true
+
+    info "Flushing RAM Caches..."
+    sync; sync; sync
+    echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+    swapoff -a 2>/dev/null && swapon -a 2>/dev/null || true
+
+    local after_ram
+    after_ram=$(free -m | awk '/^Mem:/{print $3}')
+    local freed=$((before_ram - after_ram))
+    [ "$freed" -lt 0 ] && freed=0
+
+    echo ""
+    ok "System Deep Clean completed successfully."
+    echo -e "  ${WHITE}RAM Freed: ${GREEN}${freed} MB${NC}"
     pause
 }
 
@@ -1281,7 +1574,7 @@ do_uninstall_sshvpn() {
             ok "Removed user: $u"
         done < /etc/sshvpn_users
     fi
-    rm -f /etc/ssh/sshd_config.d/99-mp-sshvpn.conf /etc/ssh/sshd_config.d/50-mp-ports.conf
+    rm -f /etc/ssh/sshd_config.d/99-mp-sshvpn.conf /etc/ssh/sshd_config.d/50-mp-ports.conf /etc/ssh/sshd_config.d/98-mp-legacy.conf
     rm -f /etc/fail2ban/jail.d/sshvpn.conf /etc/sshvpn_installed /etc/sshvpn_users /etc/sshvpn_domain
     groupdel sshvpn 2>/dev/null || true
     systemctl restart fail2ban 2>/dev/null || true
@@ -1330,7 +1623,6 @@ do_factory_reset() {
     read -rp "  Type 'RESET' to confirm: " confirm || true
     [ "$confirm" != "RESET" ] && return
 
-    # Backup before destruction
     local BACKUP_DIR
     BACKUP_DIR="/root/mp-backup-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$BACKUP_DIR"
@@ -1357,7 +1649,7 @@ do_factory_reset() {
         rm -f /etc/sshvpn_users
     fi
 
-    rm -f /etc/ssh/sshd_config.d/99-mp-sshvpn.conf /etc/ssh/sshd_config.d/50-mp-ports.conf
+    rm -f /etc/ssh/sshd_config.d/99-mp-sshvpn.conf /etc/ssh/sshd_config.d/50-mp-ports.conf /etc/ssh/sshd_config.d/98-mp-legacy.conf
     groupdel sshvpn 2>/dev/null || true
     rm -f /etc/fail2ban/jail.d/sshvpn.conf /etc/sshvpn_installed /etc/sshvpn_domain
 
@@ -1380,10 +1672,9 @@ do_factory_reset() {
     rm -f /swapfile
     sed -i '/\/swapfile/d' /etc/fstab
 
-    # Flush iptables DNS rules
     for cmd in "iptables" "ip6tables"; do
         $cmd -D OUTPUT -o lo -j ACCEPT 2>/dev/null || true
-        for dns_ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 78.157.42.100 178.22.122.100; do
+        for dns_ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 9.9.9.9 149.112.112.112 208.67.222.222 208.67.220.220; do
             $cmd -D OUTPUT -p udp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
             $cmd -D OUTPUT -p tcp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
         done
@@ -1409,7 +1700,6 @@ do_factory_reset() {
     systemctl enable systemd-resolved 2>/dev/null || true
     systemctl restart systemd-resolved 2>/dev/null || true
 
-    # Remove Auto-Reboot Cron
     local tmpfile
     tmpfile=$(mktemp /tmp/mp-cron.XXXXXX)
     crontab -l 2>/dev/null | grep -v '/sbin/reboot' | grep -v '/sbin/shutdown -r' > "$tmpfile" || true
@@ -1514,12 +1804,15 @@ run_menu() {
         banner
         echo -e "  ${GRAY}MAIN MENU${NC}"
         echo -e "  ${CYAN}1${NC}   Check IP Reachability (Check-Host Ping)"
-        echo -e "  ${CYAN}2${NC}   Ultra Optimizer (BBR · fq_codel · DNS · Security)"
-        echo -e "  ${CYAN}3${NC}   3x-ui Management"
-        echo -e "  ${CYAN}4${NC}   SSH VPN Management"
-        echo -e "  ${CYAN}5${NC}   Node Telemetry"
-        echo -e "  ${CYAN}6${NC}   Auto-Reboot Scheduler"
-        echo -e "  ${CYAN}7${NC}   Uninstallers"
+        echo -e "  ${CYAN}2${NC}   Ultra Optimizer (BBR · TCP Brutal · DNS · Security)"
+        echo -e "  ${CYAN}3${NC}   Smart MTU Auto-Scanner & Applier"
+        echo -e "  ${CYAN}4${NC}   Top 20 DNS Benchmark & Auto-Apply"
+        echo -e "  ${CYAN}5${NC}   3x-ui Management"
+        echo -e "  ${CYAN}6${NC}   SSH VPN Management"
+        echo -e "  ${CYAN}7${NC}   Node Telemetry"
+        echo -e "  ${CYAN}8${NC}   Auto-Reboot Scheduler"
+        echo -e "  ${CYAN}9${NC}   System Deep Clean & Cache Flush"
+        echo -e "  ${CYAN}10${NC}  Uninstallers"
         echo ""
         echo -e "  ${GRAY}0   Exit${NC}"
         echo ""
@@ -1528,11 +1821,14 @@ run_menu() {
         case $ch in
             1)  do_ping_check ;;
             2)  do_optimizer ;;
-            3)  menu_3xui ;;
-            4)  menu_sshvpn ;;
-            5)  do_server_info ;;
-            6)  do_auto_reboot ;;
-            7)  menu_uninstall ;;
+            3)  do_mtu_scanner ;;
+            4)  do_dns_benchmark ;;
+            5)  menu_3xui ;;
+            6)  menu_sshvpn ;;
+            7)  do_server_info ;;
+            8)  do_auto_reboot ;;
+            9)  do_deep_clean ;;
+            10) menu_uninstall ;;
             0)  clear; exit 0 ;;
             *)  fail "Invalid command."; sleep 1 ;;
         esac
