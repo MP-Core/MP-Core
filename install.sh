@@ -1,14 +1,14 @@
-cat << 'INNEREOF' > /usr/local/bin/mp-core
+cat << 'MAIN_EOF' > /usr/local/bin/mp-core
 #!/bin/bash
-set -euo pipefail
 
-# ╔══════════════════════════════════════════════════════════════╗
-# ║                  MP-CORE NEXUS — Ultra Edition               ║
-# ║     Optimizer · SSH VPN · 3x-ui · Inbound Injection          ║
-# ╚══════════════════════════════════════════════════════════════╝
+# ─── MP-CORE v4.6: Advanced VPS Management & Optimization Suite ───
+# Ultimate Build: Fixed MSS 1360, Stable MTU, Amnezia UI Stabilizer, Boot Persistence.
 
-trap 'echo -e "\n${RED}✗ Fatal error on line ${LINENO}${NC}" >&2' ERR
+set -uo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+export DEBIAN_FRONTEND=noninteractive
 
+# ─── Colors & Styling ──────────────────────────────────────────
 CYAN='\033[0;96m'
 WHITE='\033[1;37m'
 GRAY='\033[0;90m'
@@ -16,98 +16,192 @@ GREEN='\033[0;92m'
 RED='\033[0;91m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
+
 LOG_FILE="/var/log/mp-core.log"
 
-ok()   { echo -e "  ${GREEN}✓${NC} $1"; }
-fail() { echo -e "  ${RED}✗${NC} $1"; }
-info() { echo -e "  ${CYAN}»${NC} $1"; }
-warn() { echo -e "  ${YELLOW}!${NC} $1"; }
-sep()  { echo -e "  ${GRAY}╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌${NC}"; }
-pause(){ echo ""; read -rp "  [ Press Enter to continue ]"; }
-log()  { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG_FILE"; }
-
-# ── Input Validation ─────────────────────────────────────────
-validate_username() {
-    local u="${1:-}"
-    [[ "$u" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]
-}
-
-validate_port() {
-    local p="${1:-}"
-    [[ "$p" =~ ^[0-9]+$ ]] && (( p >= 1 && p <= 65535 ))
-}
-
-validate_domain() {
-    local d="${1:-}"
-    [[ "$d" =~ ^[a-zA-Z0-9]([a-zA-Z0-9_-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9_-]*[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$ ]] || \
-    [[ "$d" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]
-}
-
-validate_date() {
-    local d="${1:-}"
-    [[ "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -d "$d" >/dev/null 2>&1
-}
-
-if [ "$(id -u)" -ne 0 ]; then
-    fail "Root required. Run as root or with sudo."; exit 1
+if ! command -v apt-get >/dev/null 2>&1; then
+    echo -e "${RED}✗ Fatal: This script requires Debian or Ubuntu.${NC}"
+    exit 1
 fi
 
+ok()   { echo -e "  ${GREEN}✓${NC} $1"; }
+fail() { echo -e "  ${RED}✗${NC} $1" >&2; }
+info() { echo -e "  ${CYAN}»${NC} $1"; }
+warn() { echo -e "  ${YELLOW}!${NC} $1"; }
+sep()  { echo -e "  ${GRAY}╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌${NC}"; }
+pause(){ [ -t 1 ] && { echo ""; read -rp "  [ Press Enter to continue ]"; } || sleep 2; }
+log()  { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG_FILE"; }
+
+if [ "$(id -u)" -ne 0 ]; then
+    fail "Root permissions required. Run with sudo or as root."
+    exit 1
+fi
+
+TMP_DIR=$(mktemp -d /tmp/mp-core.XXXXXX 2>/dev/null)
+if [ -z "$TMP_DIR" ] || [ ! -d "$TMP_DIR" ]; then
+    fail "Fatal: Could not create secure temporary directory."
+    exit 1
+fi
+
+cleanup() {
+    rm -rf "$TMP_DIR" /etc/ssh/sshd_config.tmp /etc/ssh/sshd_config.tmp2 2>/dev/null || true
+}
+trap cleanup EXIT
+
+IS_CONTAINER=0
+if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt -q -c 2>/dev/null; then
+    IS_CONTAINER=1
+elif [ -f /.dockerenv ] || [ -f /run/.containerenv ]; then
+    IS_CONTAINER=1
+elif grep -q 'docker\|lxc\|kubepods\|containerd' /proc/1/cgroup 2>/dev/null; then
+    IS_CONTAINER=1
+fi
+
+# ─── Encryption Key Management ─────────────────────────────────
+enc_file="/root/.ssh_vpn_clients.enc"
+ENC_KEY_FILE="/root/.mp-core-key"
+
+ensure_enc_key() {
+    if ! command -v openssl >/dev/null 2>&1; then
+        apt-get update -y >/dev/null 2>&1 || true
+        apt-get install -yq openssl >/dev/null 2>&1 || true
+    fi
+
+    if [ ! -s "$ENC_KEY_FILE" ]; then
+        if command -v openssl >/dev/null 2>&1; then
+            openssl rand -hex 32 | tr -d '\n' > "$ENC_KEY_FILE"
+        else
+            head -c 32 /dev/urandom | hexdump -v -e '/1 "%02x"' > "$ENC_KEY_FILE"
+        fi
+        chmod 600 "$ENC_KEY_FILE"
+    fi
+}
+
+get_enc_key() {
+    ensure_enc_key
+    cat "$ENC_KEY_FILE"
+}
+
+# ─── Core Helpers ──────────────────────────────────────────────
+validate_port() {
+    local p="${1:-}"
+    [[ "$p" =~ ^[0-9]+$ ]] || return 1
+    if [ "$p" -ge 1 ] && [ "$p" -le 65535 ]; then
+        return 0
+    fi
+    return 1
+}
+
+get_ram_mb() {
+    local mb=""
+    mb=$(free -m 2>/dev/null | awk '/^Mem:/{print $2; exit}')
+    if ! [[ "$mb" =~ ^[0-9]+$ ]] || [ "$mb" -eq 0 ]; then
+        mb=$(awk '/MemTotal/{print int($2/1024); exit}' /proc/meminfo 2>/dev/null)
+    fi
+    if [[ "$mb" =~ ^[0-9]+$ ]] && [ "$mb" -gt 0 ]; then
+        echo "$mb"
+    else
+        echo 1024
+    fi
+}
+
+gen_uuid() {
+    local h=""
+    if [ -r /proc/sys/kernel/random/uuid ]; then
+        cat /proc/sys/kernel/random/uuid
+        return
+    fi
+    if command -v uuidgen >/dev/null 2>&1; then
+        uuidgen
+        return
+    fi
+    if command -v openssl >/dev/null 2>&1; then
+        h=$(openssl rand -hex 16)
+    else
+        h=$(od -An -N16 -tx /dev/urandom 2>/dev/null | tr -d ' \n')
+    fi
+    if [ "${#h}" -ge 32 ]; then
+        echo "${h:0:8}-${h:8:4}-${h:12:4}-${h:16:4}-${h:20:12}"
+    else
+        echo "10000000-1000-4000-8000-100000000000"
+    fi
+}
+
+# ─── Network Helpers ───────────────────────────────────────────
 GLOBAL_IP=""
+GLOBAL_RAM=""
+GLOBAL_PORTS=""
+
 get_server_ip() {
     if [ -z "${GLOBAL_IP:-}" ]; then
-        GLOBAL_IP=$(curl -s4 --max-time 5 ifconfig.me 2>/dev/null) || true
-        [ -z "$GLOBAL_IP" ] && GLOBAL_IP=$(curl -s4 --max-time 5 api.ipify.org 2>/dev/null) || true
-        [ -z "$GLOBAL_IP" ] && GLOBAL_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7}' | head -1) || true
+        local ip=""
+        if command -v curl >/dev/null 2>&1; then
+            ip=$(curl -4 -fsSL --max-time 3 ifconfig.me 2>/dev/null || \
+                 curl -4 -fsSL --max-time 3 api.ipify.org 2>/dev/null || true)
+        fi
+        if [[ ! "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            ip=$(ip -4 route get 8.8.8.8 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1 || true)
+        fi
+        if [[ "$ip" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.) ]]; then
+            GLOBAL_IP="UNREACHABLE"
+        elif [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            GLOBAL_IP="$ip"
+        else
+            GLOBAL_IP="UNREACHABLE"
+        fi
     fi
     echo "$GLOBAL_IP"
 }
 
-get_host() {
-    if [ -f /etc/sshvpn_domain ]; then
-        cat /etc/sshvpn_domain
-    else
-        get_server_ip
-    fi
-}
-
-main_port() {
+get_active_ssh_port() {
     local p
-    p=$(grep -h "^Port " /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | awk '{print $2}' | head -1)
-    [ -z "$p" ] && echo "22" || echo "$p"
-}
-
-ssh_reload() {
-    if ! sshd -t 2>/dev/null; then
-        fail "sshd config test FAILED. Reload aborted."
-        log "ssh_reload: config test failed"
-        return 1
+    p=$(ss -tlpn 2>/dev/null | awk '/sshd/{print $4}' | awk -F: '{print $NF}' | head -1 || echo 22)
+    if [[ "$p" =~ ^[0-9]+$ ]]; then
+        echo "$p"
+    else
+        echo 22
     fi
-    systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
 }
 
-ssh_restart() {
-    if ! sshd -t 2>/dev/null; then
-        fail "sshd config test FAILED. Restoring backup..."
-        log "ssh_restart: config test failed, restoring backup"
-        if [ -f /etc/ssh/sshd_config.bak ]; then
-            cp /etc/ssh/sshd_config.bak /etc/ssh/sshd_config
+main_ports() {
+    local ports=()
+    if [ -n "${SSH_CLIENT:-}" ]; then
+        ports+=("$(echo "$SSH_CLIENT" | awk '{print $3}')")
+    fi
+    while IFS= read -r line; do
+        local p
+        p=$(echo "$line" | awk '{print $4}' | awk -F: '{print $NF}')
+        if [[ "$p" =~ ^[0-9]+$ ]]; then
+            ports+=("$p")
         fi
-        rm -f /etc/ssh/sshd_config.d/50-mp-ports.conf /etc/ssh/sshd_config.d/99-mp-sshvpn.conf
-        return 1
+    done < <(ss -tlpn 2>/dev/null | awk '/sshd/' || true)
+    if [ ${#ports[@]} -eq 0 ]; then
+        ports+=(22)
     fi
-    systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || true
+    printf '%s\n' "${ports[@]}" | grep -v '^$' | sort -u | xargs
 }
 
-check_sshvpn() {
-    if [ ! -f /etc/sshvpn_installed ]; then
-        fail "SSH VPN not installed. Run option 4 first."
-        pause; return 1
+rand_str() {
+    local str=""
+    str=$(cat /proc/sys/kernel/random/uuid 2>/dev/null | tr -d '-' || true)
+    if [ -z "$str" ]; then
+        str=$(tr -dc 'a-zA-Z0-9' </dev/urandom 2>/dev/null | head -c 16 || true)
     fi
-    return 0
+    if [ ${#str} -lt 8 ]; then
+        str="auto$(date +%s)"
+    fi
+    echo "${str:0:16}"
 }
 
+# ─── CACHE SYSTEM METRICS (Run ONCE at startup) ────────────────
+info "Gathering system metrics (this may take a few seconds)..."
+GLOBAL_IP=$(get_server_ip)
+GLOBAL_RAM=$(get_ram_mb)
+GLOBAL_PORTS=$(main_ports | tr ' ' ',')
+
+# ─── UI / Banner ───────────────────────────────────────────────
 banner() {
-    clear
+    [ -t 1 ] && clear || true
     echo ""
     echo -e " ${GREEN}01001101 01010000 00101101 01000011 01001111 01010010 01000101${NC}"
     echo -e "${RED} ███╗   ███╗██████╗       ██████╗ ██████╗ ██████╗ ███████╗${NC}"
@@ -118,37 +212,58 @@ banner() {
     echo -e "${RED} ╚═╝     ╚═╝╚═╝            ╚═════╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝${NC}"
     echo -e " ${GREEN}01001110 01000101 01011000 01010101 01010011 00100000 00100000${NC}"
     echo ""
-    echo -e "  ${GREEN}╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌${NC}"
-    echo -e "  ${GREEN}VPS IP${NC}       ${WHITE}$(get_server_ip)${NC}"
-    echo -e "  ${GREEN}╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌${NC}"
+    sep
+    echo -e "  ${GREEN}VPS IP${NC}       ${WHITE}${GLOBAL_IP}${NC}"
+    echo -e "  ${GREEN}SSH PORTS${NC}    ${WHITE}${GLOBAL_PORTS}${NC}"
+    echo -e "  ${GREEN}HARDWARE${NC}     ${WHITE}${GLOBAL_RAM} MB RAM${NC}"
+    if [ "$IS_CONTAINER" -eq 1 ]; then
+        echo -e "  ${YELLOW}ENV${NC}          ${WHITE}LXC/Container Detected${NC}"
+    fi
+    sep
     echo ""
 }
 
-# ══════════════════════════════════════════════════════════════
-# 0. CHECK-HOST PING TEST (IRAN PRIORITY)
-# ══════════════════════════════════════════════════════════════
-
+# ─── OPTION 1: IP Ping Check ───────────────────────────────────
 do_ping_check() {
     banner
-    echo -e "  ${CYAN}Global IP Reachability Check (Check-Host.net)${NC}\n"
+    echo -e "  ${CYAN}Global IP Reachability Check${NC}\n"
 
     local ip
     ip=$(get_server_ip)
-    info "Target VPS IP: ${WHITE}${ip}${NC}"
+    if [ "$ip" == "UNREACHABLE" ]; then
+        fail "Cannot determine public IP."
+        pause
+        return
+    fi
 
-    export DEBIAN_FRONTEND=noninteractive
-    command -v jq >/dev/null 2>&1 || apt-get install -yq jq >/dev/null 2>&1 || true
+    if ! command -v curl >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+        apt-get update -y >/dev/null 2>&1 || true
+    fi
     command -v curl >/dev/null 2>&1 || apt-get install -yq curl >/dev/null 2>&1 || true
+    command -v jq >/dev/null 2>&1 || apt-get install -yq jq >/dev/null 2>&1 || true
 
-    info "Fetching master list of Iran testing nodes..."
-    local nodes_json
-    nodes_json=$(curl -s --max-time 10 -H "Accept: application/json" "https://check-host.net/nodes/hosts") || true
+    if ! command -v jq >/dev/null 2>&1; then
+        fail "jq is required for ping checking."
+        pause
+        return
+    fi
+
+    info "Fetching testing nodes..."
+    local http_code nodes_json
+    http_code=$(curl -fsSL -w "%{http_code}" -o "$TMP_DIR/ch_nodes.json" --max-time 10 "https://check-host.net/nodes/hosts" || true)
+
+    if [ "$http_code" == "429" ]; then
+        fail "Check-Host API rate limit reached. Retry in 60s."
+        pause
+        return
+    fi
+
+    nodes_json=$(cat "$TMP_DIR/ch_nodes.json" 2>/dev/null || echo "{}")
 
     local ir_keys
-    ir_keys=$(echo "$nodes_json" | jq -r '.nodes | to_entries[] | select(.value.location[0] == "ir") | .key' 2>/dev/null) || true
-
+    ir_keys=$(echo "$nodes_json" | jq -r '.nodes | to_entries[] | select(.value.location[0] == "ir") | .key' 2>/dev/null || true)
     if [ -z "$ir_keys" ]; then
-        ir_keys="ir1.node.check-host.net ir3.node.check-host.net ir4.node.check-host.net ir5.node.check-host.net ir6.node.check-host.net ir7.node.check-host.net ir8.node.check-host.net"
+        ir_keys="ir1.node.check-host.net ir3.node.check-host.net ir4.node.check-host.net"
     fi
 
     local node_query=""
@@ -157,80 +272,71 @@ do_ping_check() {
         node_query="${node_query}&node=${k}"
     done
 
-    local int_keys="us1.node.check-host.net de4.node.check-host.net nl1.node.check-host.net sg1.node.check-host.net"
+    local int_keys="us1.node.check-host.net de4.node.check-host.net nl1.node.check-host.net"
     for k in $int_keys; do
         node_query="${node_query}&node=${k}"
     done
 
-    info "Initiating ping tests (this will take ~10 seconds)..."
+    info "Initiating latency probes..."
     local init_res
-    init_res=$(curl -s -H "Accept: application/json" "https://check-host.net/check-ping?host=${ip}${node_query}") || true
+    init_res=$(curl -fsSL -H "Accept: application/json" "https://check-host.net/check-ping?host=${ip}${node_query}" || true)
 
     local req_id
-    req_id=$(echo "$init_res" | jq -r '.request_id // empty' 2>/dev/null) || true
-
+    req_id=$(echo "$init_res" | jq -r '.request_id // empty' 2>/dev/null || true)
     if [ -z "$req_id" ]; then
-        fail "Could not connect to Check-Host API. Check DNS or API limits."
-        pause; return
+        fail "Could not connect to check API."
+        pause
+        return
     fi
 
-    info "Waiting for ping results to populate..."
-    sleep 8
-
-    local result
-    result=$(curl -s -H "Accept: application/json" "https://check-host.net/check-result/${req_id}") || true
-
-    if [ "$result" == "{}" ] || [ -z "$result" ]; then
-        sleep 4
-        result=$(curl -s -H "Accept: application/json" "https://check-host.net/check-result/${req_id}") || true
-    fi
+    info "Analyzing network response (Retry logic active)..."
+    local result=""
+    local retries=0
+    local max_retries=3
+    while [ $retries -lt $max_retries ]; do
+        sleep 5
+        result=$(curl -fsSL -H "Accept: application/json" "https://check-host.net/check-result/${req_id}" || true)
+        local has_data
+        has_data=$(echo "$result" | jq -r 'to_entries | map(.value | if . == null or . == [] then empty else . end) | length' 2>/dev/null || echo "0")
+        if [ "$has_data" -gt 0 ]; then
+            break
+        fi
+        retries=$((retries + 1))
+    done
 
     echo ""
     sep
-    echo -e "  ${YELLOW}🇮🇷 IRAN NETWORKS (PRIORITY)${NC}"
+    echo -e "  ${YELLOW}DOMESTIC/IRAN NETWORKS${NC}"
     sep
 
-    local ir_count=0
     for k in $ir_keys; do
-        ir_count=$((ir_count+1))
-        local city
-        city=$(echo "$nodes_json" | jq -r ".nodes[\"$k\"].location[2] // empty" 2>/dev/null) || true
-        [ -z "$city" ] && city=$(echo "$k" | cut -d'.' -f1)
-
-        local status ms
-        status=$(echo "$result" | jq -r ".\"$k\"[0][0][0]? // \"TIMEOUT\"" 2>/dev/null) || true
+        local city status ms
+        city=$(echo "$nodes_json" | jq -r ".nodes[\"$k\"].location[2] // empty" 2>/dev/null || echo "Iran")
+        status=$(echo "$result" | jq -r ".\"$k\"[0][0][0]? // \"TIMEOUT\"" 2>/dev/null || true)
 
         if [ "$status" == "OK" ]; then
-            ms=$(echo "$result" | jq -r ".\"$k\"[0][0][1]? * 1000 | round" 2>/dev/null) || true
+            ms=$(echo "$result" | jq -r ".\"$k\"[0][0][1]? * 1000 | round" 2>/dev/null || echo "0")
             ok "${WHITE}Iran, ${city}:${NC} ${GREEN}ONLINE${NC} (${CYAN}${ms} ms${NC})"
         else
             fail "${WHITE}Iran, ${city}:${NC} ${RED}TIMEOUT / BLOCKED${NC}"
         fi
     done
 
-    [ $ir_count -eq 0 ] && warn "No Iran nodes found. API may have changed."
-
     echo ""
     sep
-    echo -e "  ${CYAN}🌐 INTERNATIONAL NODES${NC}"
+    echo -e "  ${CYAN}INTERNATIONAL NODES${NC}"
     sep
 
     for k in $int_keys; do
-        local country city
-        country=$(echo "$nodes_json" | jq -r ".nodes[\"$k\"].location[1] // empty" 2>/dev/null) || true
-        city=$(echo "$nodes_json" | jq -r ".nodes[\"$k\"].location[2] // empty" 2>/dev/null) || true
-
-        [ -z "$country" ] && country="Global"
-        [ -z "$city" ] && city=$(echo "$k" | cut -d'.' -f1)
-
-        local status ms
-        status=$(echo "$result" | jq -r ".\"$k\"[0][0][0]? // \"TIMEOUT\"" 2>/dev/null) || true
+        local country status ms
+        country=$(echo "$nodes_json" | jq -r ".nodes[\"$k\"].location[1] // empty" 2>/dev/null || echo "Global")
+        status=$(echo "$result" | jq -r ".\"$k\"[0][0][0]? // \"TIMEOUT\"" 2>/dev/null || true)
 
         if [ "$status" == "OK" ]; then
-            ms=$(echo "$result" | jq -r ".\"$k\"[0][0][1]? * 1000 | round" 2>/dev/null) || true
-            ok "${WHITE}${country}, ${city}:${NC} ${GREEN}ONLINE${NC} (${CYAN}${ms} ms${NC})"
+            ms=$(echo "$result" | jq -r ".\"$k\"[0][0][1]? * 1000 | round" 2>/dev/null || echo "0")
+            ok "${WHITE}${country}:${NC} ${GREEN}ONLINE${NC} (${CYAN}${ms} ms${NC})"
         else
-            fail "${WHITE}${country}, ${city}:${NC} ${RED}TIMEOUT${NC}"
+            fail "${WHITE}${country}:${NC} ${RED}TIMEOUT${NC}"
         fi
     done
 
@@ -238,364 +344,171 @@ do_ping_check() {
     pause
 }
 
-# ══════════════════════════════════════════════════════════════
-# 1. ULTRA OPTIMIZER (High Performance & Web Browsing)
-# ══════════════════════════════════════════════════════════════
-
+# ─── OPTION 2: ULTRA OPTIMIZER ─────────────────────────────────
 do_optimizer() {
     banner
-    echo -e "  ${CYAN}Running Ultimate Speed & Browsing VPS Optimizer...${NC}\n"
+    echo -e "  ${CYAN}Running Hardware-Aware Core Optimizer (Fixed MSS 1360)...${NC}\n"
 
-    info "Installing required packages..."
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -y >> "$LOG_FILE" 2>&1 || true
-    apt-get install -yq --fix-missing \
-        ethtool irqbalance iproute2 curl net-tools \
-        util-linux ufw iptables iptables-persistent \
-        netfilter-persistent fail2ban bc >> "$LOG_FILE" 2>&1 || true
-    ok "Packages ready."
+    info "Installing performance packages & utilities..."
+    apt-get update -y >/dev/null 2>&1 || true
 
-    info "Loading BBR + fq_codel modules..."
-    modprobe tcp_bbr 2>/dev/null || true
-    modprobe nf_conntrack 2>/dev/null || true
+    if systemctl is-active --quiet docker 2>/dev/null; then
+        warn "Docker detected. Preserving iptables-persistent."
+    else
+        apt-get remove -yq iptables-persistent netfilter-persistent >/dev/null 2>&1 || true
+    fi
 
-    local RAMGB CONNTRACK_MAX
-    RAMGB=$(free -m | awk '/Mem/{print int($2/1024)}') || RAMGB=1
-    if   [ "$RAMGB" -ge 4 ]; then CONNTRACK_MAX=1048576
-    elif [ "$RAMGB" -ge 2 ]; then CONNTRACK_MAX=524288
-    else CONNTRACK_MAX=131072; fi
+    apt-get install -yq --fix-missing curl jq iptables fail2ban sqlite3 iproute2 systemd-timesyncd logrotate psmisc >/dev/null 2>&1 || true
 
-    info "Writing max-performance sysctl profile..."
+    local TOTAL_RAM_MB
+    TOTAL_RAM_MB=$(get_ram_mb)
+
+    local SWAP_EXISTS
+    SWAP_EXISTS=$(swapon --show --noheadings 2>/dev/null | wc -l)
+
+    if [ "$TOTAL_RAM_MB" -lt 2000 ] && [ "$SWAP_EXISTS" -eq 0 ]; then
+        info "Low-memory environment detected. Allocating emergency SWAP..."
+        if [ ! -f /swapfile ]; then
+            if fallocate -l 2G /swapfile 2>/dev/null; then
+                ok "SWAP file allocated."
+            else
+                dd if=/dev/zero of=/swapfile bs=1M count=2048 >/dev/null 2>&1 || true
+                if [ -f /swapfile ]; then
+                    ok "SWAP allocated via dd."
+                fi
+            fi
+
+            if [ -f /swapfile ]; then
+                chmod 600 /swapfile
+                mkswap /swapfile >/dev/null 2>&1 || true
+                if swapon /swapfile 2>/dev/null; then
+                    ok "SWAP activated."
+                    if ! grep -q '/swapfile' /etc/fstab; then
+                        echo '/swapfile none swap sw 0 0' >> /etc/fstab
+                    fi
+                else
+                    warn "SWAP activation failed (filesystem may not support it). Skipping fstab entry."
+                    rm -f /swapfile
+                fi
+            else
+                warn "SWAP allocation failed."
+            fi
+        fi
+    fi
+
+    local CT_MAX=2000000
+    local FILE_MAX=10485760
+    if [ "$TOTAL_RAM_MB" -lt 1024 ]; then
+        CT_MAX=262144
+        FILE_MAX=1048576
+    fi
+
+    local TOTAL_PAGES=""
+    TOTAL_PAGES=$(awk '/MemTotal/{print int($2/4); exit}' /proc/meminfo 2>/dev/null)
+    if ! [[ "$TOTAL_PAGES" =~ ^[0-9]+$ ]] || [ "$TOTAL_PAGES" -eq 0 ]; then
+        TOTAL_PAGES=262144
+    fi
+
+    local MAX_PAGES=$(( TOTAL_PAGES / 8 ))
+    if [ "$MAX_PAGES" -lt 8192 ]; then
+        MAX_PAGES=8192
+    fi
+
+    local PRES_PAGES=$(( MAX_PAGES * 2 / 3 ))
+    local MIN_PAGES=$(( MAX_PAGES / 4 ))
+
+    if [ "$IS_CONTAINER" -eq 0 ]; then
+        modprobe nf_conntrack 2>/dev/null || true
+        modprobe tcp_bbr 2>/dev/null || true
+        modprobe sch_fq_codel 2>/dev/null || true
+    fi
+
+    info "Applying kernel network profile (BBR, Fixed MSS 1360, Anti-Bufferbloat)..."
     mkdir -p /etc/sysctl.d
-    cat > /etc/sysctl.d/99-mp-optimizer.conf <<'SYSCTL_EOF'
-# MP-OPTIMIZER START
+
+    cat > /etc/sysctl.d/99-mp-optimizer.conf <<SYSCTL_EOF
+# --- MP-CORE ULTRA NETWORK PROFILE (FIXED MSS 1360) ---
+fs.file-max = $FILE_MAX
+fs.nr_open = $FILE_MAX
+kernel.pid_max = 4194304
+net.ipv4.ip_forward = 1
+
+# Queue & Congestion
 net.core.default_qdisc = fq_codel
 net.ipv4.tcp_congestion_control = bbr
-net.ipv4.tcp_ecn = 1
+net.ipv4.tcp_mtu_probing = 0
+net.ipv4.tcp_base_mss = 1360
 
+# TCP Tuning
+net.ipv4.tcp_fastopen = 3
+net.ipv4.tcp_notsent_lowat = 16384
+net.ipv4.tcp_slow_start_after_idle = 0
+net.ipv4.tcp_fin_timeout = 15
+net.ipv4.tcp_keepalive_time = 300
+net.ipv4.tcp_keepalive_intvl = 15
+net.ipv4.tcp_keepalive_probes = 5
+net.ipv4.tcp_max_syn_backlog = 8192
+net.ipv4.tcp_syn_retries = 3
+net.ipv4.tcp_max_orphans = 262144
+
+# Memory & Buffers
+net.core.netdev_max_backlog = 65536
+net.core.optmem_max = 65536
 net.core.rmem_max = 16777216
 net.core.wmem_max = 16777216
-net.core.rmem_default = 262144
-net.core.wmem_default = 262144
+net.core.rmem_default = 1048576
+net.core.wmem_default = 1048576
 net.ipv4.tcp_rmem = 4096 87380 16777216
-net.ipv4.tcp_wmem = 4096 262144 16777216
-
-net.ipv4.udp_mem = 74430 99240 148860
+net.ipv4.tcp_wmem = 4096 65536 16777216
+net.ipv4.tcp_mem = $MIN_PAGES $PRES_PAGES $MAX_PAGES
 net.ipv4.udp_rmem_min = 8192
 net.ipv4.udp_wmem_min = 8192
-net.core.optmem_max = 65536
 
-net.core.somaxconn = 65535
-net.core.netdev_max_backlog = 50000
-net.core.netdev_budget = 50000
-net.core.netdev_budget_usecs = 5000
-net.ipv4.tcp_max_syn_backlog = 65535
-net.ipv4.tcp_max_tw_buckets = 1440000
-net.ipv4.tcp_tw_reuse = 1
-net.ipv4.tcp_fin_timeout = 15
-net.ipv4.ip_local_port_range = 1024 65535
-
-net.ipv4.tcp_notsent_lowat = 65536
-net.ipv4.tcp_autocorking = 1
-net.ipv4.tcp_slow_start_after_idle = 0
-net.ipv4.tcp_fastopen = 3
-net.ipv4.tcp_window_scaling = 1
-net.ipv4.tcp_no_metrics_save = 1
-net.ipv4.tcp_moderate_rcvbuf = 1
-net.ipv4.tcp_timestamps = 1
-net.ipv4.tcp_sack = 1
-net.ipv4.tcp_dsack = 1
-net.ipv4.tcp_mtu_probing = 2
-net.ipv4.tcp_base_mss = 1024
-
-net.ipv4.tcp_keepalive_time = 30
-net.ipv4.tcp_keepalive_intvl = 5
-net.ipv4.tcp_keepalive_probes = 5
-
-net.ipv4.tcp_syncookies = 1
-net.ipv4.tcp_max_orphans = 65536
-net.ipv4.tcp_retries2 = 8
-net.ipv4.tcp_syn_retries = 3
-net.ipv4.tcp_synack_retries = 3
-net.ipv4.tcp_rto_min = 200
-
-net.netfilter.nf_conntrack_max = 1048576
-net.netfilter.nf_conntrack_tcp_timeout_established = 7200
-net.netfilter.nf_conntrack_tcp_timeout_time_wait = 30
-net.netfilter.nf_conntrack_tcp_timeout_syn_sent = 60
-net.netfilter.nf_conntrack_tcp_timeout_syn_recv = 60
-net.netfilter.nf_conntrack_udp_timeout = 30
-net.netfilter.nf_conntrack_udp_timeout_stream = 60
-
-net.ipv4.ip_forward = 1
-net.ipv4.conf.all.forwarding = 1
-net.ipv4.conf.all.rp_filter = 1
-net.ipv4.conf.default.rp_filter = 1
-net.ipv4.icmp_echo_ignore_broadcasts = 1
-net.ipv4.conf.all.accept_redirects = 0
-net.ipv4.conf.all.send_redirects = 0
-net.ipv4.conf.all.accept_source_route = 0
-
-vm.swappiness = 10
-vm.dirty_ratio = 15
-vm.dirty_background_ratio = 5
-vm.overcommit_memory = 0
-vm.vfs_cache_pressure = 50
-
-net.ipv6.conf.all.disable_ipv6 = 1
-net.ipv6.conf.default.disable_ipv6 = 1
-net.ipv6.conf.lo.disable_ipv6 = 1
-# MP-OPTIMIZER END
+vm.swappiness = 20
 SYSCTL_EOF
 
-    sysctl --system >> "$LOG_FILE" 2>&1 || true
-    ok "Dynamic Kernel profile applied via sysctl.d."
-
-    # ── FILE DESCRIPTORS ─────────────────────────────────────
-    info "Raising file descriptor limits to 1M..."
-    mkdir -p /etc/security/limits.d
-    cat > /etc/security/limits.d/99-mp-optimizer.conf <<'LIMITS_EOF'
-* soft nofile 1048576
-* hard nofile 1048576
-root soft nofile 1048576
-root hard nofile 1048576
-* soft nproc 65535
-* hard nproc 65535
-LIMITS_EOF
-
-    for f in /etc/systemd/system.conf /etc/systemd/user.conf; do
-        sed -i '/DefaultLimitNOFILE/d' "$f" 2>/dev/null || true
-        echo "DefaultLimitNOFILE=1048576" >> "$f"
-    done
-    for pf in /etc/pam.d/common-session /etc/pam.d/common-session-noninteractive; do
-        grep -q "pam_limits" "$pf" 2>/dev/null || echo "session required pam_limits.so" >> "$pf"
-    done
-    ok "File descriptors → 1,048,576"
-
-    # ── CPU GOVERNOR ─────────────────────────────────────────
-    info "Setting CPU governor to performance..."
-    for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
-        [ -f "$cpu" ] && echo performance > "$cpu" 2>/dev/null || true
-    done
-    ok "CPU governor → performance"
-
-    # ── NIC TUNING (Hardware Offloading Active) ──────────────
-    info "Tuning network interface & enabling hardware offloads..."
-    local IFACE
-    IFACE=$(ip route | grep default | awk '{print $5}' | head -1)
-    if [ -n "$IFACE" ]; then
-        ip link set "$IFACE" txqueuelen 2000 2>/dev/null || true
-        if command -v ethtool >/dev/null 2>&1; then
-            ethtool -G "$IFACE" rx 4096 tx 4096 2>/dev/null || true
-            ethtool -K "$IFACE" gso on tso on gro on 2>/dev/null || true
-            ethtool -K "$IFACE" rx-udp-gro-forward on 2>/dev/null || true
-            ethtool -K "$IFACE" udp-gro-forward on 2>/dev/null || true
-        fi
-        ok "NIC $IFACE → txqueuelen 2000, Hardware Offloads Active"
+    if [ "$IS_CONTAINER" -eq 0 ]; then
+        echo "net.netfilter.nf_conntrack_max = $CT_MAX" >> /etc/sysctl.d/99-mp-optimizer.conf
+        echo "net.netfilter.nf_conntrack_tcp_timeout_established = 7200" >> /etc/sysctl.d/99-mp-optimizer.conf
     fi
 
-    # ── IRQ BALANCE ──────────────────────────────────────────
-    systemctl enable irqbalance >> "$LOG_FILE" 2>&1 || true
-    systemctl start  irqbalance >> "$LOG_FILE" 2>&1 || true
-    ok "IRQ balancing active across all cores."
-
-    # ── RPS / XPS ────────────────────────────────────────────
-    info "Enabling RPS/XPS across all cores..."
-    for f in /sys/class/net/*/queues/rx-*/rps_cpus; do
-        [ -f "$f" ] && echo f > "$f" 2>/dev/null || true
-    done
-    for f in /sys/class/net/*/queues/tx-*/xps_cpus; do
-        [ -f "$f" ] && echo f > "$f" 2>/dev/null || true
-    done
-    ok "Packet steering active"
-
-    # ── I/O SCHEDULER ────────────────────────────────────────
-    info "Optimizing I/O scheduler..."
-    local disk DEVNAME
-    for disk in /sys/block/*/queue/scheduler; do
-        DEVNAME=$(echo "$disk" | awk -F'/' '{print $4}')
-        echo "$DEVNAME" | grep -qE '^(loop|ram|dm)' && continue
-        if grep -q "none" "$disk" 2>/dev/null; then
-            echo none > "$disk" 2>/dev/null || true
-        elif grep -q "mq-deadline" "$disk" 2>/dev/null; then
-            echo mq-deadline > "$disk" 2>/dev/null || true
-        fi
-    done
-    ok "I/O scheduler → SSD optimized."
-
-    # ── SWAP ─────────────────────────────────────────────────
-    info "Checking swap..."
-    local SWAP RAM DISK_AVAIL SWAPSIZE
-    SWAP=$(free -m | awk '/Swap/{print $2}') || SWAP=0
-    if [ ! -f /swapfile ] && [ "$SWAP" = "0" ]; then
-        RAM=$(free -m | awk '/Mem/{print $2}') || RAM=512
-        DISK_AVAIL=$(df -m / | awk 'NR==2 {print $4}') || DISK_AVAIL=0
-        SWAPSIZE=$((RAM * 2))
-        [ "$SWAPSIZE" -gt 4096 ] && SWAPSIZE=4096
-        [ "$DISK_AVAIL" -lt $((SWAPSIZE + 5000)) ] && SWAPSIZE=1024
-        if [ "$DISK_AVAIL" -gt 2048 ]; then
-            fallocate -l "${SWAPSIZE}M" /swapfile 2>/dev/null || \
-                dd if=/dev/zero of=/swapfile bs=1M count="$SWAPSIZE" >> "$LOG_FILE" 2>&1 || true
-            chmod 600 /swapfile
-            mkswap /swapfile >> "$LOG_FILE" 2>&1 || true
-            swapon /swapfile 2>/dev/null || true
-            grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
-            ok "Swap created: ${SWAPSIZE}MB"
-        else
-            warn "Disk too low. Skipping swap."
-        fi
-    elif [ -f /swapfile ]; then
-        ok "Swapfile already exists. Skipping."
-    else
-        ok "Swap present: ${SWAP}MB"
+    local sysctl_err
+    sysctl_err=$(sysctl -p /etc/sysctl.d/99-mp-optimizer.conf 2>&1 || true)
+    if echo "$sysctl_err" | grep -qi "error"; then
+        warn "Kernel tuning partially failed. Container limits may apply."
     fi
 
-    # ── BLACKLIST UNUSED PROTOCOLS ───────────────────────────
-    mkdir -p /etc/modprobe.d
-    cat > /etc/modprobe.d/mp-optimizer-blacklist.conf <<'MOD_EOF'
-blacklist dccp
-blacklist sctp
-blacklist rds
-blacklist tipc
-blacklist n-hdlc
-blacklist ax25
-blacklist netrom
-blacklist x25
-MOD_EOF
-    ok "Unused protocols blacklisted."
-
-    # ── JOURNAL CAP ──────────────────────────────────────────
-    mkdir -p /etc/systemd/journald.conf.d/
-    cat > /etc/systemd/journald.conf.d/mp-optimizer.conf <<'JOURNAL_EOF'
-[Journal]
-SystemMaxUse=50M
-RuntimeMaxUse=50M
-MaxRetentionSec=3day
-JOURNAL_EOF
-    systemctl restart systemd-journald >> "$LOG_FILE" 2>&1 || true
-    ok "Journal capped at 50MB."
-
-    # ── DNS CACHE (systemd-resolved) ─────────────────────────
-    info "Configuring local DNS cache..."
-    systemctl enable systemd-resolved >> "$LOG_FILE" 2>&1 || true
-    systemctl start systemd-resolved >> "$LOG_FILE" 2>&1 || true
-
-    mkdir -p /etc/systemd/resolved.conf.d/
-    cat > /etc/systemd/resolved.conf.d/mp-optimizer-dns.conf <<'RESOLV_EOF'
-[Resolve]
-DNS=1.1.1.1 8.8.8.8 78.157.42.100 178.22.122.100
-FallbackDNS=1.0.0.1 8.8.4.4
-DNSStubListener=yes
-Cache=yes
-CacheFromLocalhost=no
-DNSSEC=no
-DNSOverTLS=opportunistic
-RESOLV_EOF
-
-    if [ -L /etc/resolv.conf ]; then
-        rm -f /etc/resolv.conf
-    else
-        chattr -i /etc/resolv.conf 2>/dev/null || true
-        rm -f /etc/resolv.conf
+    local def_route
+    def_route=$(ip -4 route show default 2>/dev/null | head -1 || true)
+    if [ -n "$def_route" ]; then
+        ip route change $def_route initcwnd 20 initrwnd 20 >/dev/null 2>&1 || true
     fi
-    ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
-    systemctl restart systemd-resolved >> "$LOG_FILE" 2>&1 || true
-    ok "Local DNS cache active → 0 ms repeat lookups, DoT fallback"
 
-    # ── IPTABLES DNS FIREWALL (Docker-safe) ──────────────────
-    info "Applying DNS firewall (Docker-safe)..."
-    for cmd in "iptables" "ip6tables"; do
-        $cmd -D OUTPUT -o lo -j ACCEPT 2>/dev/null || true
-        for dns_ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 78.157.42.100 178.22.122.100; do
-            $cmd -D OUTPUT -p udp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
-            $cmd -D OUTPUT -p tcp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
-        done
-        $cmd -D OUTPUT -p udp --dport 53 -j DROP 2>/dev/null || true
-        $cmd -D OUTPUT -p tcp --dport 53 -j DROP 2>/dev/null || true
-    done
-
-    iptables -I OUTPUT 1 -o lo -j ACCEPT 2>/dev/null || true
-    local POS=2
-    for dns_ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 78.157.42.100 178.22.122.100; do
-        iptables -I OUTPUT $POS -p udp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
-        POS=$((POS+1))
-        iptables -I OUTPUT $POS -p tcp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
-        POS=$((POS+1))
-    done
-    iptables -A OUTPUT -p udp --dport 53 -j DROP 2>/dev/null || true
-    iptables -A OUTPUT -p tcp --dport 53 -j DROP 2>/dev/null || true
-
-    ip6tables -I OUTPUT 1 -o lo -j ACCEPT 2>/dev/null || true
-    ip6tables -A OUTPUT -p udp --dport 53 -j DROP 2>/dev/null || true
-    ip6tables -A OUTPUT -p tcp --dport 53 -j DROP 2>/dev/null || true
-
-    # ── MSS CLAMPING ─────────────────────────────────────────
-    info "Applying MSS clamping for PPPoE networks..."
+    info "Applying Fixed MSS 1360 Clamping for Iranian ISP stability..."
     iptables -t mangle -D POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    ip6tables -t mangle -D POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    ip6tables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    ok "MSS clamping active"
+    iptables -t mangle -D FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+    iptables -t mangle -D INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+    iptables -t mangle -C POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
+    iptables -t mangle -C FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
+    iptables -t mangle -C INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
 
-    # ── INITCWND BOOST ───────────────────────────────────────
-    info "Boosting TCP initial congestion window..."
-    local DEFAULT_IFACE DEFAULT_GW
-    DEFAULT_IFACE=$(ip route | awk '/^default/ {print $5; exit}')
-    DEFAULT_GW=$(ip route | awk '/^default/ {print $3; exit}')
-    if [ -n "$DEFAULT_IFACE" ] && [ -n "$DEFAULT_GW" ]; then
-        ip route change default via "$DEFAULT_GW" dev "$DEFAULT_IFACE" initcwnd 30 initrwnd 30 2>/dev/null || true
-        ok "initcwnd → 30 segments (faster page starts)"
-    fi
-
-    # ── SAVE IPTABLES ────────────────────────────────────────
-    mkdir -p /etc/iptables
-    iptables-save  > /etc/iptables/rules.v4 2>/dev/null || true
-    ip6tables-save > /etc/iptables/rules.v6 2>/dev/null || true
-    netfilter-persistent save >> "$LOG_FILE" 2>&1 || true
-    ok "DNS firewall active."
-
-    # ── UFW ──────────────────────────────────────────────────
-    info "Configuring UFW..."
-    local SSH_PORT
-    SSH_PORT=$(main_port)
-    ufw allow "$SSH_PORT/tcp" >> "$LOG_FILE" 2>&1 || true
-    ufw allow 80/tcp   >> "$LOG_FILE" 2>&1 || true
-    ufw allow 443/tcp  >> "$LOG_FILE" 2>&1 || true
-    ufw allow 2053/tcp >> "$LOG_FILE" 2>&1 || true
-    ufw allow 2096/tcp >> "$LOG_FILE" 2>&1 || true
-    ufw --force enable >> "$LOG_FILE" 2>&1 || true
-    ok "UFW active."
-
-    # ── FAIL2BAN ─────────────────────────────────────────────
-    info "Configuring fail2ban..."
-    mkdir -p /etc/fail2ban/jail.d
-    cat > /etc/fail2ban/jail.d/mp-defaults.conf <<'F2B_EOF'
-[DEFAULT]
-bantime  = 3600
-findtime = 600
-maxretry = 5
-F2B_EOF
-    systemctl enable fail2ban >> "$LOG_FILE" 2>&1 || true
-    systemctl restart fail2ban >> "$LOG_FILE" 2>&1 || true
-    ok "fail2ban active."
-
-    # ── BOOT PERSISTENCE (systemd service) ───────────────────
+    info "Deploying Boot Persistence for Firewall & Routes..."
     cat > /usr/local/bin/mp-optimizer-boot.sh <<'BOOT_EOF'
 #!/bin/bash
-sysctl --system >/dev/null 2>&1 || true
-for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
-    [ -f "$cpu" ] && echo performance > "$cpu" 2>/dev/null || true
-done
-BOOT_IFACE=$(ip route | awk '/^default/{print $5; exit}' 2>/dev/null)
-[ -n "$BOOT_IFACE" ] && ip link set "$BOOT_IFACE" txqueuelen 2000 2>/dev/null || true
-[ -f /etc/iptables/rules.v4 ] && iptables-restore  < /etc/iptables/rules.v4 2>/dev/null || true
-[ -f /etc/iptables/rules.v6 ] && ip6tables-restore < /etc/iptables/rules.v6 2>/dev/null || true
+iptables -t mangle -D POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+iptables -t mangle -D FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+iptables -t mangle -D INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+iptables -t mangle -C POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
+iptables -t mangle -C FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
+iptables -t mangle -C INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
+DEF_ROUTE=$(ip -4 route show default 2>/dev/null | head -1)
+[ -n "$DEF_ROUTE" ] && ip route change $DEF_ROUTE initcwnd 20 initrwnd 20 2>/dev/null || true
 BOOT_EOF
     chmod +x /usr/local/bin/mp-optimizer-boot.sh
 
-    cat > /etc/systemd/system/mp-optimizer-boot.service <<'SERVICE_EOF'
+    cat > /etc/systemd/system/mp-optimizer-boot.service <<'SVC_BOOT'
 [Unit]
-Description=MP-Optimizer Boot Persistence
+Description=MP-Core Optimizer Boot Persistence
 After=network-online.target
 Wants=network-online.target
 
@@ -606,941 +519,1128 @@ RemainAfterExit=yes
 
 [Install]
 WantedBy=multi-user.target
-SERVICE_EOF
-    systemctl daemon-reload >> "$LOG_FILE" 2>&1 || true
-    systemctl enable mp-optimizer-boot.service >> "$LOG_FILE" 2>&1 || true
-    ok "Boot persistence enabled via systemd."
+SVC_BOOT
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable mp-optimizer-boot.service >/dev/null 2>&1 || true
 
-    local BBR
-    BBR=$(sysctl net.ipv4.tcp_congestion_control 2>/dev/null | awk '{print $3}') || BBR="unknown"
+    info "Configuring Native DNS..."
+    if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+        mkdir -p /etc/systemd/resolved.conf.d/
+        printf '[Resolve]\nDNS=1.1.1.1 8.8.8.8\nDNSStubListener=no\n' > /etc/systemd/resolved.conf.d/mp-dns.conf
+        systemctl restart systemd-resolved >/dev/null 2>&1 || true
+    fi
+
+    info "Configuring Fail2Ban SSH safeguards..."
+    mkdir -p /etc/fail2ban/jail.d
+    local F2B_PORTS
+    F2B_PORTS=$(main_ports | tr ' ' ',')
+
+    cat > /etc/fail2ban/jail.d/mp-ssh.conf <<F2B_EOF
+[sshd]
+enabled = true
+port = $F2B_PORTS
+maxretry = 8
+findtime = 600
+bantime = 1800
+F2B_EOF
+
+    systemctl restart fail2ban >/dev/null 2>&1 || true
+
+    mkdir -p /etc/systemd/journald.conf.d/
+    printf '[Journal]\nSystemMaxUse=1G\n' > /etc/systemd/journald.conf.d/mp-limit.conf
+    systemctl restart systemd-journald >/dev/null 2>&1 || true
+
     echo ""
     sep
-    echo -e "  ${GREEN}✓ MAX SPEED & BROWSING OPTIMIZER COMPLETE${NC}"
+    echo -e "  ${YELLOW}OPTIMIZATION VERIFICATION${NC}"
     sep
-    echo -e "  ${WHITE}BBR         ${NC} $BBR"
-    echo -e "  ${WHITE}Qdisc       ${NC} fq_codel (AQM active)"
-    echo -e "  ${WHITE}Offloading  ${NC} Hardware GSO/TSO/GRO + UDP GSO"
-    echo -e "  ${WHITE}Auto-Tuning ${NC} Dynamic Buffer Scaling (tcp_moderate_rcvbuf=1)"
-    echo -e "  ${WHITE}UDP/QUIC    ${NC} Enhanced HTTP/3 Browsing Buffers"
-    echo -e "  ${WHITE}Queue       ${NC} txqueuelen 2000 (Balanced Throughput & Latency)"
-    echo -e "  ${WHITE}DNS         ${NC} Local cache + DoT fallback"
-    echo -e "  ${WHITE}initcwnd    ${NC} 30 segments"
+
+    if sysctl net.ipv4.tcp_congestion_control 2>/dev/null | grep -q "bbr"; then
+        echo -e "  ${WHITE}TCP Congestion   ${NC} ${GREEN}BBR Active${NC}"
+    else
+        echo -e "  ${WHITE}TCP Congestion   ${NC} ${RED}Failed / Container Limited${NC}"
+    fi
+
+    local active_qdisc
+    active_qdisc=$(sysctl net.core.default_qdisc 2>/dev/null | awk '{print $3}' || echo "unknown")
+    echo -e "  ${WHITE}Queue Scheduler  ${NC} ${GREEN}${active_qdisc} Active${NC}"
+    echo -e "  ${WHITE}Fixed MSS        ${NC} ${GREEN}1360 (Stable for MCI/Shatel)${NC}"
+    echo -e "  ${WHITE}Active Swap      ${NC} ${GREEN}$(swapon --show --noheadings 2>/dev/null | awk '{print $3}' || echo "None")${NC}"
+
     echo ""
-    echo -e "  ${YELLOW}→ Reboot recommended to reload network driver offloads.${NC}"
-    sep
-    log "Max Speed Optimizer completed"
-    pause
+    warn "A reboot is required to lock in hardware-scaled sockets."
+    local rb=""
+    read -rp "  Reboot VPS now? (y/n): " rb || true
+    if [[ "$rb" =~ ^[Yy]$ ]]; then
+        info "Rebooting server..."
+        reboot
+    fi
 }
 
-# ══════════════════════════════════════════════════════════════
-# 2. INSTALL 3X-UI
-# ══════════════════════════════════════════════════════════════
-
+# ─── OPTION 3: 3X-UI MANAGEMENT ────────────────────────────────
 do_install_3xui() {
     banner
-    echo -e "  ${CYAN}Installing latest 3x-ui Core...${NC}\n"
-    echo -e "  ${GRAY}Source: github.com/MHSanaei/3x-ui${NC}\n"
+    echo -e "  ${CYAN}Installing 3x-ui Panel & Xray Core...${NC}\n"
+
     local yn=""
-    read -rp "  Confirm install? (y/n): " yn || true
-    [ "$yn" != "y" ] && [ "$yn" != "Y" ] && return
-
-    ufw allow 80/tcp   >> "$LOG_FILE" 2>&1 || true
-    ufw allow 443/tcp  >> "$LOG_FILE" 2>&1 || true
-    ufw allow 2053/tcp >> "$LOG_FILE" 2>&1 || true
-    ufw allow 2096/tcp >> "$LOG_FILE" 2>&1 || true
-
-    apt-get install -yq jq sqlite3 curl bc >> "$LOG_FILE" 2>&1 || true
-
-    local install_script
-    install_script=$(mktemp /tmp/3x-ui-install.XXXXXX.sh)
-    info "Downloading installer to $install_script ..."
-    if ! curl -fsSL -o "$install_script" https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh; then
-        fail "Download failed. Check connectivity."
-        rm -f "$install_script"
-        pause; return
+    read -rp "  Proceed with installation? (y/n): " yn || true
+    if [ "$yn" != "y" ] && [ "$yn" != "Y" ]; then
+        return
     fi
-    # TODO: Add SHA256 verification here once you pin a version hash
-    # echo "EXPECTED_SHA256  $install_script" | sha256sum -c - || { fail "Hash mismatch"; rm -f "$install_script"; pause; return; }
-    chmod +x "$install_script"
-    if ! bash "$install_script"; then
-        fail "3x-ui installer failed."
-        rm -f "$install_script"
-        pause; return
-    fi
-    rm -f "$install_script"
 
-    sep
-    ok "3x-ui installation complete."
-    echo -e "  ${WHITE}Panel port  ${NC} 2053 (default)"
-    echo -e "  ${WHITE}Sub port    ${NC} 2096 (default)"
-    echo -e "  ${WHITE}Management  ${NC} type 'x-ui' to configure"
-    sep
+    apt-get update -y >/dev/null 2>&1 || true
+    apt-get install -yq jq sqlite3 curl >/dev/null 2>&1 || true
+
+    local tmp_install
+    tmp_install=$(mktemp "$TMP_DIR/xui.XXXXXX")
+
+    if ! curl -fsSL -o "$tmp_install" "https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh"; then
+        fail "Failed to fetch 3x-ui installer."
+        pause
+        return
+    fi
+
+    info "Launching 3x-ui interactive installer..."
+    if ! bash "$tmp_install"; then
+        fail "3x-ui installer failed. Aborting override setup."
+        rm -f "$tmp_install"
+        pause
+        return
+    fi
+    rm -f "$tmp_install"
+
+    local TOTAL_RAM_MB
+    TOTAL_RAM_MB=$(get_ram_mb)
+
+    local GO_MEM="256MiB"
+    local NOFILE_LIMIT="10485760"
+
+    if [ "$TOTAL_RAM_MB" -lt 1024 ]; then
+        GO_MEM="128MiB"
+        NOFILE_LIMIT="1048576"
+    fi
+
+    mkdir -p /etc/systemd/system/x-ui.service.d
+
+    cat > /etc/systemd/system/x-ui.service.d/override.conf <<SYSTEMD_EOF
+[Service]
+Environment="GOMEMLIMIT=${GO_MEM}"
+LimitNOFILE=$NOFILE_LIMIT
+LimitNPROC=4096
+Restart=always
+RestartSec=5
+SYSTEMD_EOF
+
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl restart x-ui >/dev/null 2>&1 || true
+
+    ok "3x-ui setup complete. (Use Option 8 to secure ports via UFW)"
     pause
-}
-
-# ══════════════════════════════════════════════════════════════
-# 3. INBOUND INJECTION
-# ══════════════════════════════════════════════════════════════
-
-build_xui_stream() {
-    local net=$1 sec=$2 sni=$3 dest=$4 pbk=$5 priv=$6 sid=$7 port=$8 path=$9 sub_addr=${10}
-    local TFO=true
-
-    if [ "$sec" == "reality" ]; then
-        jq -n -c \
-            --arg sni "$sni" --arg dest "$dest" --arg pbk "$pbk" \
-            --arg priv "$priv" --arg sid "$sid" --arg sub "$sub_addr" \
-            --argjson port "$port" --argjson tfo "$TFO" \
-        '{network:"tcp",security:"reality",realitySettings:{show:false,xver:0,dest:$dest,serverNames:[$sni],privateKey:$priv,minVersion:"1.2",maxVersion:"1.3",shortIds:[$sid],settings:{publicKey:$pbk,fingerprint:"chrome",spiderX:"/"}},tcpSettings:{acceptProxyProtocol:false,header:{type:"none"}},sockopt:{acceptProxyProtocol:false,tcpFastOpen:$tfo,mark:0,tproxy:"off",tcpMaxSeg:0,tcpMptcp:false,tcpKeepAliveInterval:0,tcpKeepAliveIdle:0,tcpUserTimeout:30000,tcpCongestionControl:"bbr"},externalProxy:[{forceTls:"same",dest:$sub,port:$port,remark:""}]}'
-
-    elif [ "$sec" == "tls" ]; then
-        if [ "$net" == "ws" ]; then
-            jq -n -c \
-                --arg sni "$sni" --arg path "$path" \
-                --arg sub "$sub_addr" --argjson port "$port" --argjson tfo "$TFO" \
-            '{network:"ws",security:"tls",tlsSettings:{serverName:$sni,minVersion:"1.2",maxVersion:"1.3",certificates:[{certificateFile:"/root/cert.crt",keyFile:"/root/private.key"}],alpn:["h2","http/1.1"],settings:{allowInsecure:false,fingerprint:"chrome"}},wsSettings:{acceptProxyProtocol:false,path:$path,host:$sni,headers:{"Host":$sni}},sockopt:{acceptProxyProtocol:false,tcpFastOpen:$tfo,mark:0,tproxy:"off",tcpMaxSeg:0,tcpMptcp:false,tcpKeepAliveInterval:0,tcpKeepAliveIdle:0,tcpUserTimeout:30000,tcpCongestionControl:"bbr"},externalProxy:[{forceTls:"tls",dest:$sub,port:$port,remark:""}]}'
-        else
-            jq -n -c \
-                --arg sni "$sni" --arg sub "$sub_addr" \
-                --argjson port "$port" --argjson tfo "$TFO" \
-            '{network:"tcp",security:"tls",tlsSettings:{serverName:$sni,minVersion:"1.2",maxVersion:"1.3",certificates:[{certificateFile:"/root/cert.crt",keyFile:"/root/private.key"}],alpn:["h2","http/1.1"],settings:{allowInsecure:false,fingerprint:"chrome"}},tcpSettings:{acceptProxyProtocol:false,header:{type:"none"}},sockopt:{acceptProxyProtocol:false,tcpFastOpen:$tfo,mark:0,tproxy:"off",tcpMaxSeg:0,tcpMptcp:false,tcpKeepAliveInterval:0,tcpKeepAliveIdle:0,tcpUserTimeout:30000,tcpCongestionControl:"bbr"},externalProxy:[{forceTls:"tls",dest:$sub,port:$port,remark:""}]}'
-        fi
-    else
-        if [ "$net" == "ws" ]; then
-            if [ -z "$sni" ]; then
-                jq -n -c \
-                    --arg path "$path" --arg sub "$sub_addr" \
-                    --argjson port "$port" --argjson tfo "$TFO" \
-                '{network:"ws",security:"none",wsSettings:{acceptProxyProtocol:false,path:$path,host:"",headers:{}},sockopt:{acceptProxyProtocol:false,tcpFastOpen:$tfo,mark:0,tproxy:"off",tcpMaxSeg:0,tcpMptcp:false,tcpKeepAliveInterval:0,tcpKeepAliveIdle:0,tcpUserTimeout:30000,tcpCongestionControl:"bbr"},externalProxy:[{forceTls:"none",dest:$sub,port:$port,remark:""}]}'
-            else
-                jq -n -c \
-                    --arg sni "$sni" --arg path "$path" --arg sub "$sub_addr" \
-                    --argjson port "$port" --argjson tfo "$TFO" \
-                '{network:"ws",security:"none",wsSettings:{acceptProxyProtocol:false,path:$path,host:$sni,headers:{"Host":$sni}},sockopt:{acceptProxyProtocol:false,tcpFastOpen:$tfo,mark:0,tproxy:"off",tcpMaxSeg:0,tcpMptcp:false,tcpKeepAliveInterval:0,tcpKeepAliveIdle:0,tcpUserTimeout:30000,tcpCongestionControl:"bbr"},externalProxy:[{forceTls:"none",dest:$sub,port:$port,remark:""}]}'
-            fi
-        else
-            jq -n -c \
-                --arg sub "$sub_addr" --argjson port "$port" --argjson tfo "$TFO" \
-            '{network:"tcp",security:"none",tcpSettings:{acceptProxyProtocol:false,header:{type:"none"}},sockopt:{acceptProxyProtocol:false,tcpFastOpen:$tfo,mark:0,tproxy:"off",tcpMaxSeg:0,tcpMptcp:false,tcpKeepAliveInterval:0,tcpKeepAliveIdle:0,tcpUserTimeout:30000,tcpCongestionControl:"bbr"},externalProxy:[{forceTls:"none",dest:$sub,port:$port,remark:""}]}'
-        fi
-    fi
-}
-
-build_ss2022_settings() {
-    local pass="$1" subid="$2"
-    jq -n -c --arg pass "$pass" --arg sub "$subid" \
-        '{method:"2022-blake3-aes-256-gcm",password:$pass,clients:[{password:$pass,email:"client",limitIp:0,totalGB:0,expiryTime:0,enable:true,tgId:0,subId:$sub}],network:"tcp,udp"}'
-}
-
-build_ss2022_stream() {
-    local port="$1" sub_addr="$2"
-    local TFO=true
-    jq -n -c --arg sub "$sub_addr" --argjson port "$port" --argjson tfo "$TFO" \
-        '{network:"tcp",security:"none",tcpSettings:{acceptProxyProtocol:false,header:{type:"none"}},sockopt:{acceptProxyProtocol:false,tcpFastOpen:$tfo,mark:0,tproxy:"off",tcpMaxSeg:0,tcpMptcp:false,tcpKeepAliveInterval:0,tcpKeepAliveIdle:0,tcpUserTimeout:30000,tcpCongestionControl:"bbr"},externalProxy:[{forceTls:"none",dest:$sub,port:$port,remark:""}]}'
-}
-
-inject_sql() {
-    local port=$1 remark=$2 proto=$3 set=$4 stream=$5 sniff=$6
-    local tag="inb-${port}"
-    local s_set s_stream s_sniff
-    s_set=$(echo "$set"       | sed "s/'/''/g")
-    s_stream=$(echo "$stream" | sed "s/'/''/g")
-    s_sniff=$(echo "$sniff"   | sed "s/'/''/g")
-    sqlite3 /etc/x-ui/x-ui.db "DELETE FROM inbounds WHERE port=${port} OR tag='${tag}';" 2>/dev/null || true
-    sqlite3 /etc/x-ui/x-ui.db "INSERT INTO inbounds (user_id,up,down,total,remark,enable,expiry_time,listen,port,protocol,settings,stream_settings,tag,sniffing) VALUES (1,0,0,0,'${remark}',1,0,'',${port},'${proto}','${s_set}','${s_stream}','${tag}','${s_sniff}');" 2>/dev/null || true
-    ok "Port ${port} → ${remark}"
-    ufw allow "${port}/tcp" >> "$LOG_FILE" 2>&1 || true
-    ufw allow "${port}/udp" >> "$LOG_FILE" 2>&1 || true
 }
 
 do_inject_inbounds() {
     banner
-    if [ ! -f /usr/local/x-ui/x-ui ]; then
-        fail "3x-ui is not installed. Please run Option 1 from 3x-ui menu first."
-        pause; return
-    fi
+    echo -e "  ${CYAN}Injecting VIP Inbound Suite (Shared Client Architecture)...${NC}\n"
 
-    echo -e "  ${CYAN}Inbound Injection Protocol${NC}"
-    echo -e "  ${WHITE}1${NC} Domain Mode (Cloudflare TLS, SS-2022)"
-    echo -e "  ${WHITE}2${NC} IP Mode (Raw TCP, VMess-WS, SS-2022)"
-    local I_MODE=""
-    read -rp "  Choose option: " I_MODE || true
-
-    local MASTER_UUID MASTER_SUBID SS_PASS SNIFF
-    MASTER_UUID=$(cat /proc/sys/kernel/random/uuid)
-    MASTER_SUBID=$(openssl rand -hex 8)
-    SS_PASS=$(openssl rand -base64 32 | tr -d '\n')
-    SNIFF=$(jq -n -c '{enabled:true,destOverride:["http","tls","quic"],metadataOnly:false,routeOnly:false}')
-
-    echo ""
-    echo -e "  ${CYAN}Configure Your Custom Ports (Press Enter to keep defaults)${NC}"
-    local p_main p_fast p_game p_web
-    p_main=""; p_fast=""; p_game=""; p_web=""
-    read -rp "  VIP-Main Port [443]: " p_main; p_main=${p_main:-443}
-    read -rp "  VIP-Fast Port [2095]: " p_fast; p_fast=${p_fast:-2095}
-    if [ "$I_MODE" == "1" ]; then
-        read -rp "  VIP-Gaming Port [2083]: " p_game; p_game=${p_game:-2083}
-    else
-        read -rp "  Alt-Gaming Port [2052]: " p_game; p_game=${p_game:-2052}
-    fi
-    read -rp "  VIP-Web Port [8443]: " p_web;  p_web=${p_web:-8443}
-
-    for pp in "$p_main" "$p_fast" "$p_game" "$p_web"; do
-        if ! validate_port "$pp"; then
-            fail "Invalid port detected: $pp"; pause; return
-        fi
-    done
-
-    echo ""
-    info "Injecting 4 Ultra-Optimized Nodes..."
-
-    if [ "$I_MODE" == "1" ]; then
-        local DOMAIN=""
-        read -rp "  Origin Domain (e.g. sub.domain.com): " DOMAIN || true
-        [ -z "$DOMAIN" ] && { fail "Domain is required for Domain Mode."; pause; return; }
-        validate_domain "$DOMAIN" || { fail "Invalid domain format."; pause; return; }
-
-        local VLESS_SET
-        VLESS_SET=$(jq -n -c --arg id "$MASTER_UUID" --arg sub "$MASTER_SUBID" '{clients:[{id:$id,email:"client",flow:"",limitIp:0,totalGB:0,expiryTime:0,enable:true,tgId:0,subId:$sub}],decryption:"none",fallbacks:[]}')
-
-        # 1. VIP-Main (VLESS-WS-TLS)
-        local SET STREAM
-        SET="$VLESS_SET"
-        STREAM=$(build_xui_stream "ws" "tls" "$DOMAIN" "" "" "" "" "$p_main" "/$(openssl rand -hex 4)" "$DOMAIN")
-        inject_sql "$p_main" "VIP-Main" "vless" "$SET" "$STREAM" "$SNIFF"
-
-        # 2. VIP-Fast (SS-2022)
-        SET=$(build_ss2022_settings "$SS_PASS" "$MASTER_SUBID")
-        STREAM=$(build_ss2022_stream "$p_fast" "$DOMAIN")
-        inject_sql "$p_fast" "VIP-Fast" "shadowsocks" "$SET" "$STREAM" "$SNIFF"
-
-        # 3. VIP-Gaming (VLESS-TCP-TLS)
-        SET="$VLESS_SET"
-        STREAM=$(build_xui_stream "tcp" "tls" "$DOMAIN" "" "" "" "" "$p_game" "" "$DOMAIN")
-        inject_sql "$p_game" "VIP-Gaming" "vless" "$SET" "$STREAM" "$SNIFF"
-
-        # 4. VIP-Web (VLESS-WS-TLS)
-        STREAM=$(build_xui_stream "ws" "tls" "$DOMAIN" "" "" "" "" "$p_web" "/$(openssl rand -hex 4)" "$DOMAIN")
-        inject_sql "$p_web" "VIP-Web" "vless" "$SET" "$STREAM" "$SNIFF"
-
-    else
-        local VPS_IP
-        VPS_IP=$(get_server_ip)
-
-        local SET_RAW SET_VMESS
-        SET_RAW=$(jq -n -c --arg id "$MASTER_UUID" --arg sub "$MASTER_SUBID" '{clients:[{id:$id,email:"client",flow:"",limitIp:0,totalGB:0,expiryTime:0,enable:true,tgId:0,subId:$sub}],decryption:"none",fallbacks:[]}')
-        SET_VMESS=$(jq -n -c --arg id "$MASTER_UUID" --arg sub "$MASTER_SUBID" '{clients:[{id:$id,alterId:0,email:"client",limitIp:0,totalGB:0,expiryTime:0,enable:true,tgId:0,subId:$sub}],disableInsecureEncryption:false}')
-
-        # 1. VIP-Main (VLESS-TCP-Raw)
-        local SET STREAM
-        SET="$SET_RAW"
-        STREAM=$(build_xui_stream "tcp" "none" "$VPS_IP" "" "" "" "" "$p_main" "" "$VPS_IP")
-        inject_sql "$p_main" "VIP-Main" "vless" "$SET" "$STREAM" "$SNIFF"
-
-        # 2. VIP-Fast (SS-2022)
-        SET=$(build_ss2022_settings "$SS_PASS" "$MASTER_SUBID")
-        STREAM=$(build_ss2022_stream "$p_fast" "$VPS_IP")
-        inject_sql "$p_fast" "VIP-Fast" "shadowsocks" "$SET" "$STREAM" "$SNIFF"
-
-        # 3. Alt-Gaming (VMess-WS-Raw)
-        SET="$SET_VMESS"
-        STREAM=$(build_xui_stream "ws" "none" "" "" "" "" "" "$p_game" "/gaming" "$VPS_IP")
-        inject_sql "$p_game" "Alt-Gaming" "vmess" "$SET" "$STREAM" "$SNIFF"
-
-        # 4. VIP-Web (VLESS-TCP-Raw)
-        SET="$SET_RAW"
-        STREAM=$(build_xui_stream "tcp" "none" "$VPS_IP" "" "" "" "" "$p_web" "" "$VPS_IP")
-        inject_sql "$p_web" "VIP-Web" "vless" "$SET" "$STREAM" "$SNIFF"
-    fi
-
-    if systemctl restart x-ui 2>/dev/null; then
-        ok "x-ui restarted successfully."
-    else
-        warn "x-ui restart had issues — check: systemctl status x-ui"
-    fi
-    echo ""
-    sep
-    echo -e "  ${GREEN}✓ 4 inbounds injected.${NC}"
-    echo -e "  ${WHITE}UUID   ${NC} $MASTER_UUID"
-    echo -e "  ${WHITE}Sub ID ${NC} $MASTER_SUBID"
-    sep
-    pause
-}
-
-# ══════════════════════════════════════════════════════════════
-# 4. SSH VPN CORE
-# ══════════════════════════════════════════════════════════════
-
-do_ssh_vpn() {
-    banner
-    echo -e "  ${CYAN}Installing SSH VPN...${NC}\n"
-
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get install -yq -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" openssh-server openssl ufw fail2ban >> "$LOG_FILE" 2>&1 || true
-
-    groupadd sshvpn 2>/dev/null || true
-
-    # Safeguard: ensure root can still SSH before modifying config
-    sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
-    grep -q '^PermitRootLogin' /etc/ssh/sshd_config || sed -i '1i PermitRootLogin yes' /etc/ssh/sshd_config
-    cp -f /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
-
-    # Detect if OpenSSH supports Include (7.3+ / 8.2+ stable)
-    mkdir -p /etc/ssh/sshd_config.d
-    local USE_DROPIN=false
-    if echo "Include /etc/ssh/sshd_config.d/*.conf" > /tmp/mp-sshd-test.conf && sshd -t -f /tmp/mp-sshd-test.conf >/dev/null 2>&1; then
-        USE_DROPIN=true
-        rm -f /tmp/mp-sshd-test.conf
-        if ! grep -q "^Include /etc/ssh/sshd_config.d/\*\.conf" /etc/ssh/sshd_config 2>/dev/null; then
-            sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config
-        fi
-    else
-        rm -f /tmp/mp-sshd-test.conf
-        warn "OpenSSH does not support Include directive; falling back to inline config."
-        sed -i '/# SSHVPN-GLOBAL/,/# SSHVPN-GLOBAL-END/d' /etc/ssh/sshd_config
-        {
-            printf '# SSHVPN-GLOBAL\n'
-            printf 'UseDNS no\n'
-            printf 'GSSAPIAuthentication no\n'
-            printf 'IPQoS none\n'
-            printf 'PrintMotd no\n'
-            printf 'PrintLastLog no\n'
-            printf 'MaxStartups 500:30:1000\n'
-            printf 'MaxSessions 500\n'
-            printf 'Compression no\n'
-            printf 'TCPKeepAlive yes\n'
-            printf 'ClientAliveInterval 60\n'
-            printf 'ClientAliveCountMax 5\n'
-            printf 'LoginGraceTime 30\n'
-            printf 'Match Group sshvpn\n'
-            printf '    PasswordAuthentication yes\n'
-            printf '    PermitEmptyPasswords no\n'
-            printf '    AllowTcpForwarding yes\n'
-            printf '    X11Forwarding no\n'
-            printf '    PermitTTY no\n'
-            printf '# SSHVPN-GLOBAL-END\n'
-        } >> /etc/ssh/sshd_config
-    fi
-
-    if [ "$USE_DROPIN" = true ]; then
-        cat > /etc/ssh/sshd_config.d/99-mp-sshvpn.conf <<'SSHEOF'
-# SSHVPN-GLOBAL
-UseDNS no
-GSSAPIAuthentication no
-IPQoS none
-PrintMotd no
-PrintLastLog no
-MaxStartups 500:30:1000
-MaxSessions 500
-Compression no
-TCPKeepAlive yes
-ClientAliveInterval 60
-ClientAliveCountMax 5
-LoginGraceTime 30
-Match Group sshvpn
-    PasswordAuthentication yes
-    PermitEmptyPasswords no
-    AllowTcpForwarding yes
-    X11Forwarding no
-    PermitTTY no
-# SSHVPN-GLOBAL-END
-SSHEOF
-    fi
-
-    cat > /etc/fail2ban/jail.d/sshvpn.conf <<'F2BSSH'
-[sshd]
-enabled  = true
-port     = ssh
-logpath  = /var/log/auth.log
-maxretry = 4
-bantime  = 86400
-findtime = 600
-F2BSSH
-
-    systemctl enable fail2ban >> "$LOG_FILE" 2>&1 || true
-    systemctl restart fail2ban >> "$LOG_FILE" 2>&1 || true
-
-    local SSHPORT=""
-    read -rp "  SSH Port [default 22]: " SSHPORT || true
-    [ -z "$SSHPORT" ] && SSHPORT=22
-    if ! validate_port "$SSHPORT"; then
-        fail "Invalid port. Using 22."
-        SSHPORT=22
-    fi
-
-    if [ "$USE_DROPIN" = true ]; then
-        cat > /etc/ssh/sshd_config.d/50-mp-ports.conf <<SSHP
-Port ${SSHPORT}
-SSHP
-    else
-        sed -i '/^Port /d' /etc/ssh/sshd_config
-        sed -i "1i Port ${SSHPORT}" /etc/ssh/sshd_config
-    fi
-    ufw allow "$SSHPORT/tcp" >> "$LOG_FILE" 2>&1 || true
-
-    if ! ssh_restart; then
-        fail "SSH VPN installation aborted due to config error."
+    if [ ! -f /etc/x-ui/x-ui.db ]; then
+        fail "3x-ui database not detected."
+        pause
         return
     fi
-    touch /etc/sshvpn_installed
-    touch /etc/sshvpn_users
-    ok "SSH VPN Ready."
-    pause
-}
 
-# ══════════════════════════════════════════════════════════════
-# SSH VPN CLIENT MANAGEMENT
-# ══════════════════════════════════════════════════════════════
+    if ! command -v sqlite3 >/dev/null 2>&1; then
+        apt-get update -y >/dev/null 2>&1 || true
+    fi
 
-show_users_list() {
-    if [ ! -s /etc/sshvpn_users ]; then
-        echo -e "  ${GRAY}No clients found.${NC}"
+    command -v sqlite3 >/dev/null 2>&1 || apt-get install -yq sqlite3 >/dev/null 2>&1 || true
+
+    if ! command -v sqlite3 >/dev/null 2>&1; then
+        fail "sqlite3 is required."
+        pause
         return
     fi
-    local u EX ST
-    while IFS= read -r u; do
-        [ -z "$u" ] && continue
-        EX=$(chage -l "$u" 2>/dev/null | grep "Account expires" | cut -d: -f2 | xargs) || EX="unknown"
-        ST=$(passwd -S "$u" 2>/dev/null | awk '{print $2}') || ST="?"
-        [ "$ST" = "L" ] && ST="${RED}locked${NC}" || ST="${GREEN}active${NC}"
-        echo -e "  ${WHITE}${u}${NC}  ${GRAY}[Expires: ${EX}]${NC}  ${ST}"
-    done < /etc/sshvpn_users
-}
 
-do_add_user() {
-    check_sshvpn || return
-    banner
-    echo -e "  ${WHITE}Add SSH Client${NC}\n"
-    local uname=""
-    read -rp "  Username [b to abort]: " uname || true
-    [ -z "$uname" ] || [ "$uname" = "b" ] && return
-    if ! validate_username "$uname"; then
-        fail "Invalid username. Use a-z, 0-9, _, -. Max 32 chars."; pause; return
-    fi
-    if grep -qx "$uname" /etc/sshvpn_users 2>/dev/null; then
-        fail "User already exists."; pause; return
-    fi
-    local uport=""
-    read -rp "  Port [default: $(main_port)]: " uport || true
-    [ -z "$uport" ] && uport=$(main_port)
-    if ! validate_port "$uport"; then
-        fail "Invalid port."; pause; return
-    fi
-    if ! grep -q "^Port ${uport}$" /etc/ssh/sshd_config.d/50-mp-ports.conf 2>/dev/null; then
-        echo "Port ${uport}" >> /etc/ssh/sshd_config.d/50-mp-ports.conf
-        ufw allow "$uport/tcp" >> "$LOG_FILE" 2>&1 || true
-    fi
-    local upass=""
-    read -rsp "  Password [blank = auto-generate]: " upass; echo ""
-    if [ -z "$upass" ]; then
-        upass=$(openssl rand -base64 15 | tr -dc 'A-Za-z0-9' | head -c 12)
-        echo -e "  Auto-generated: ${CYAN}${upass}${NC}"
-    fi
-    local uexpiry=""
-    read -rp "  Expiry date [YYYY-MM-DD / blank = never]: " uexpiry || true
+    local p_main="" p_fast="" p_gaming="" p_web=""
+    local used_ports=()
 
-    useradd -m -s /bin/false -G sshvpn -- "$uname" 2>/dev/null || usermod -aG sshvpn -- "$uname" 2>/dev/null || true
-    echo "$uname:$upass" | chpasswd
-    [ -n "$uexpiry" ] && validate_date "$uexpiry" && chage -E "$uexpiry" "$uname" || warn "Invalid date ignored."
-    echo "$uname" >> /etc/sshvpn_users
-
-    if ! ssh_restart; then
-        fail "Failed to apply SSH config for new user."
-        return
-    fi
-    local HOST URL
-    HOST=$(get_host)
-    URL="ssh://${uname}:${upass}@${HOST}:${uport}#${uname}-SSH"
-    echo ""
-    ok "Client created."
-    sep
-    echo -e "  ${CYAN}${URL}${NC}"
-    sep
-    pause
-}
-
-do_remove_user() {
-    check_sshvpn || return
-    banner
-    echo -e "  ${WHITE}Remove SSH Client${NC}\n"
-    show_users_list; echo ""
-    local uname=""
-    read -rp "  Username to remove [b to abort]: " uname || true
-    [ -z "$uname" ] || [ "$uname" = "b" ] && return
-    if ! validate_username "$uname"; then
-        fail "Invalid username."; pause; return
-    fi
-    pkill -u "$uname" 2>/dev/null || true
-    userdel -r -- "$uname" 2>/dev/null || true
-    sed -i "/^${uname}$/d" /etc/sshvpn_users 2>/dev/null || true
-    ssh_reload || true
-    ok "Client ${uname} removed."
-    pause
-}
-
-do_list_users() {
-    check_sshvpn || return
-    banner
-    echo -e "  ${WHITE}SSH Clients${NC}\n"
-    show_users_list
-    pause
-}
-
-do_change_pass() {
-    check_sshvpn || return
-    banner
-    echo -e "  ${WHITE}Change Password${NC}\n"
-    show_users_list; echo ""
-    local uname=""
-    read -rp "  Username [b to abort]: " uname || true
-    [ -z "$uname" ] || [ "$uname" = "b" ] && return
-    if ! validate_username "$uname"; then
-        fail "Invalid username."; pause; return
-    fi
-    local upass=""
-    read -rsp "  New password [blank = auto-generate]: " upass; echo ""
-    if [ -z "$upass" ]; then
-        upass=$(openssl rand -base64 15 | tr -dc 'A-Za-z0-9' | head -c 12)
-        echo -e "  Auto-generated: ${CYAN}${upass}${NC}"
-    fi
-    echo "$uname:$upass" | chpasswd
-    ok "Password updated for ${uname}."
-    pause
-}
-
-do_lock_user() {
-    check_sshvpn || return
-    banner
-    echo -e "  ${WHITE}Lock / Unlock Client${NC}\n"
-    show_users_list; echo ""
-    local uname=""
-    read -rp "  Username [b to abort]: " uname || true
-    [ -z "$uname" ] || [ "$uname" = "b" ] && return
-    if ! validate_username "$uname"; then
-        fail "Invalid username."; pause; return
-    fi
-    echo -e "  ${GRAY}1.${NC} Lock   ${GRAY}2.${NC} Unlock"
-    local ch=""
-    read -rp "  Choose option: " ch || true
-    case $ch in
-        1) pkill -u "$uname" 2>/dev/null || true; passwd -l -- "$uname"; ok "Locked." ;;
-        2) passwd -u -- "$uname"; ok "Unlocked." ;;
-        *) fail "Invalid choice." ;;
-    esac
-    pause
-}
-
-do_change_port() {
-    check_sshvpn || return
-    banner
-    echo -e "  ${WHITE}Change SSH Port${NC}\n"
-    local cur np
-    cur=$(main_port)
-    echo -e "  Current port: ${CYAN}${cur}${NC}"
-    read -rp "  New port [b to abort]: " np || true
-    [ -z "$np" ] || [ "$np" = "b" ] && return
-    if ! validate_port "$np"; then
-        fail "Invalid port number."; pause; return
-    fi
-    ufw allow "$np/tcp" >> "$LOG_FILE" 2>&1 || true
-    sed -i '/^Port /d' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/50-mp-ports.conf 2>/dev/null || true
-    echo "Port ${np}" > /etc/ssh/sshd_config.d/50-mp-ports.conf
-    if ssh_restart; then
-        ok "Port changed from ${cur} to ${np}."
-    else
-        fail "sshd rejected config. Port NOT changed."
-    fi
-    pause
-}
-
-do_change_domain() {
-    banner
-    echo -e "  ${WHITE}Set Domain / IP Override${NC}\n"
-    local d=""
-    read -rp "  Domain [blank = use VPS IP]: " d || true
-    if [ -n "$d" ]; then
-        if validate_domain "$d"; then
-            echo "$d" > /etc/sshvpn_domain; ok "Domain set to ${d}."
-        else
-            fail "Invalid domain format."
-        fi
-    else
-        rm -f /etc/sshvpn_domain; ok "Using VPS IP: $(get_server_ip)"
-    fi
-    pause
-}
-
-# ══════════════════════════════════════════════════════════════
-# SYSTEM MANAGEMENT & SCHEDULER
-# ══════════════════════════════════════════════════════════════
-
-do_auto_reboot() {
-    banner
-    echo -e "  ${WHITE}Auto-Reboot Scheduler${NC}\n"
-
-    local CURRENT_TIME
-    CURRENT_TIME=$(date '+%Y-%m-%d %H:%M:%S %Z')
-    echo -e "  ${GRAY}Current VPS Time:${NC} ${CYAN}${CURRENT_TIME}${NC}\n"
-
-    echo -e "  ${GRAY}1.${NC} Set/Update daily auto-reboot time"
-    echo -e "  ${GRAY}2.${NC} Disable daily auto-reboot"
-    echo -e "  ${GRAY}0.${NC} Cancel"
-    echo ""
-    local opt=""
-    read -rp "  Choose option: " opt || true
-
-    if [ "$opt" == "1" ]; then
-        local r_hour r_min tmpfile
-        read -rp "  Enter Reboot Hour (0-23): " r_hour || true
-        read -rp "  Enter Reboot Minute (0-59): " r_min || true
-
-        if ! [[ "$r_hour" =~ ^[0-9]+$ ]] || ! [[ "$r_min" =~ ^[0-9]+$ ]] || [ "$r_hour" -lt 0 ] || [ "$r_hour" -gt 23 ] || [ "$r_min" -lt 0 ] || [ "$r_min" -gt 59 ]; then
-            fail "Invalid time format. Must be numeric."
-            pause; return
-        fi
-
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get install -yq cron >> "$LOG_FILE" 2>&1 || true
-        systemctl enable cron >> "$LOG_FILE" 2>&1 || true
-        systemctl start cron >> "$LOG_FILE" 2>&1 || true
-
-        tmpfile=$(mktemp /tmp/mp-cron.XXXXXX)
-        crontab -l 2>/dev/null | grep -v '/sbin/reboot' | grep -v '/sbin/shutdown -r' > "$tmpfile" || true
-        echo "${r_min} ${r_hour} * * * /sbin/reboot" >> "$tmpfile"
-        crontab "$tmpfile"
-        rm -f "$tmpfile"
-
-        printf -v p_hour "%02d" "$r_hour"
-        printf -v p_min  "%02d" "$r_min"
-
-        echo ""
-        ok "Auto-reboot scheduled for ${p_hour}:${p_min} server time every day."
-
-    elif [ "$opt" == "2" ]; then
-        local tmpfile
-        tmpfile=$(mktemp /tmp/mp-cron.XXXXXX)
-        crontab -l 2>/dev/null | grep -v '/sbin/reboot' | grep -v '/sbin/shutdown -r' > "$tmpfile" || true
-        crontab "$tmpfile"
-        rm -f "$tmpfile"
-        echo ""
-        ok "Daily auto-reboot disabled."
-    fi
-    pause
-}
-
-do_server_info() {
-    banner
-    echo -e "  ${WHITE}Node Telemetry${NC}\n"
-    local BBR ECN QDISC
-    BBR=$(sysctl net.ipv4.tcp_congestion_control 2>/dev/null | awk '{print $3}') || BBR="?"
-    ECN=$(sysctl net.ipv4.tcp_ecn 2>/dev/null | awk '{print $3}') || ECN="?"
-    QDISC=$(sysctl net.core.default_qdisc 2>/dev/null | awk '{print $3}') || QDISC="?"
-    echo -e "  ${GRAY}VPS IP     ${NC} $(get_server_ip)"
-    echo -e "  ${GRAY}Server Time${NC} $(date '+%Y-%m-%d %H:%M:%S %Z')"
-    echo -e "  ${GRAY}RAM        ${NC} $(free -h | awk '/^Mem:/{print $3" / "$2}')"
-    echo -e "  ${GRAY}SWAP       ${NC} $(free -h | awk '/^Swap:/{print $3" / "$2}')"
-    echo -e "  ${GRAY}BBR        ${NC} $BBR"
-    echo -e "  ${GRAY}Qdisc      ${NC} $QDISC"
-    echo -e "  ${GRAY}ECN        ${NC} $ECN  (1=on is correct)"
-    echo -e "  ${GRAY}FD Limit   ${NC} $(ulimit -n)"
-    echo -e "  ${GRAY}DNS        ${NC} $(grep nameserver /etc/resolv.conf 2>/dev/null | awk '{printf $2" "}')"
-    echo -e "  ${GRAY}Fail2ban   ${NC} $(systemctl is-active fail2ban 2>/dev/null)"
-    echo -e "  ${GRAY}3x-ui      ${NC} $(systemctl is-active x-ui 2>/dev/null)"
-    echo -e "  ${GRAY}SSH VPN    ${NC} $([ -f /etc/sshvpn_installed ] && echo installed || echo 'not installed')"
-
-    if crontab -l 2>/dev/null | grep -q '/sbin/reboot'; then
-        local R_JOB R_MIN R_HR PR_HR PR_MIN
-        R_JOB=$(crontab -l 2>/dev/null | grep '/sbin/reboot')
-        R_MIN=$(echo "$R_JOB" | awk '{print $1}')
-        R_HR=$(echo "$R_JOB" | awk '{print $2}')
-        printf -v PR_HR "%02d" "$R_HR"
-        printf -v PR_MIN "%02d" "$R_MIN"
-        echo -e "  ${GRAY}Auto-Reboot${NC} Scheduled at ${PR_HR}:${PR_MIN} daily"
-    else
-        echo -e "  ${GRAY}Auto-Reboot${NC} Disabled"
-    fi
-    pause
-}
-
-# ══════════════════════════════════════════════════════════════
-# UNINSTALLERS
-# ══════════════════════════════════════════════════════════════
-
-do_uninstall_sshvpn() {
-    banner
-    echo -e "  ${RED}WARNING: Removes all SSH VPN clients and config.${NC}\n"
-    local yn=""
-    read -rp "  Confirm? (y/n): " yn || true
-    [ "$yn" != "y" ] && [ "$yn" != "Y" ] && return
-    if [ -f /etc/sshvpn_users ]; then
-        local u
-        while IFS= read -r u; do
-            [ -z "$u" ] && continue
-            pkill -u "$u" 2>/dev/null || true
-            userdel -r -- "$u" 2>/dev/null || true
-            ok "Removed user: $u"
-        done < /etc/sshvpn_users
-    fi
-    rm -f /etc/ssh/sshd_config.d/99-mp-sshvpn.conf /etc/ssh/sshd_config.d/50-mp-ports.conf
-    rm -f /etc/fail2ban/jail.d/sshvpn.conf /etc/sshvpn_installed /etc/sshvpn_users /etc/sshvpn_domain
-    groupdel sshvpn 2>/dev/null || true
-    systemctl restart fail2ban 2>/dev/null || true
-    ssh_restart || true
-    ok "SSH VPN fully removed."
-    pause
-}
-
-do_uninstall_3xui() {
-    banner
-    echo -e "  ${RED}WARNING: Removes 3x-ui and all its data.${NC}\n"
-    local yn=""
-    read -rp "  Confirm? (y/n): " yn || true
-    [ "$yn" != "y" ] && [ "$yn" != "Y" ] && return
-    systemctl stop x-ui 2>/dev/null || true
-    systemctl disable x-ui 2>/dev/null || true
-    if [ -f /usr/local/x-ui/x-ui ]; then
-        /usr/local/x-ui/x-ui uninstall 2>/dev/null || true
-    fi
-    rm -rf /usr/local/x-ui /etc/x-ui
-    rm -f /etc/systemd/system/x-ui.service /usr/bin/x-ui
-    systemctl daemon-reload
-    ok "3x-ui removed."
-    pause
-}
-
-do_remove_script() {
-    banner
-    echo -e "  ${RED}WARNING: This will permanently delete the 'mp-core' tool from your VPS.${NC}\n"
-    local yn=""
-    read -rp "  Confirm self-destruct? (y/n): " yn || true
-    [ "$yn" != "y" ] && [ "$yn" != "Y" ] && return
-    rm -f /usr/local/bin/mp-core
-    echo -e "  ${GREEN}✓ mp-core script successfully removed.${NC}"
-    exit 0
-}
-
-# ══════════════════════════════════════════════════════════════
-# FACTORY RESET
-# ══════════════════════════════════════════════════════════════
-
-do_factory_reset() {
-    banner
-    echo -e "  ${RED}WARNING: Wipes ALL users, settings, and components.${NC}"
-    local confirm=""
-    read -rp "  Type 'RESET' to confirm: " confirm || true
-    [ "$confirm" != "RESET" ] && return
-
-    # Backup before destruction
-    local BACKUP_DIR
-    BACKUP_DIR="/root/mp-backup-$(date +%Y%m%d-%H%M%S)"
-    mkdir -p "$BACKUP_DIR"
-    cp -a /etc/ssh/sshd_config "$BACKUP_DIR/" 2>/dev/null || true
-    cp -a /etc/ssh/sshd_config.d "$BACKUP_DIR/" 2>/dev/null || true
-    cp -a /etc/x-ui "$BACKUP_DIR/" 2>/dev/null || true
-    cp -a /etc/sshvpn_users "$BACKUP_DIR/" 2>/dev/null || true
-    tar czf "${BACKUP_DIR}.tar.gz" -C /root "$(basename "$BACKUP_DIR")" 2>/dev/null || true
-    rm -rf "$BACKUP_DIR"
-    ok "Pre-wipe backup saved to ${BACKUP_DIR}.tar.gz"
-
-    command -v ufw >/dev/null 2>&1 && ufw --force reset >> "$LOG_FILE" 2>&1 || true
-    rm -f /etc/NetworkManager/conf.d/mp-optimizer-dns.conf
-    systemctl reload NetworkManager 2>/dev/null || true
-
-    if [ -f /etc/sshvpn_users ]; then
-        local u
-        while IFS= read -r u; do
-            [ -z "$u" ] && continue
-            pkill -u "$u" 2>/dev/null || true
-            userdel -r -- "$u" 2>/dev/null || true
-            ok "Removed user: ${u}"
-        done < /etc/sshvpn_users
-        rm -f /etc/sshvpn_users
-    fi
-
-    rm -f /etc/ssh/sshd_config.d/99-mp-sshvpn.conf /etc/ssh/sshd_config.d/50-mp-ports.conf
-    groupdel sshvpn 2>/dev/null || true
-    rm -f /etc/fail2ban/jail.d/sshvpn.conf /etc/sshvpn_installed /etc/sshvpn_domain
-
-    rm -f /etc/sysctl.d/99-mp-optimizer.conf
-    rm -f /etc/security/limits.d/99-mp-optimizer.conf
-    rm -f /etc/modprobe.d/mp-optimizer-blacklist.conf
-    rm -f /etc/systemd/journald.conf.d/mp-optimizer.conf
-    rm -f /etc/systemd/resolved.conf.d/mp-optimizer-dns.conf
-    rm -f /etc/systemd/system/mp-optimizer-boot.service
-    rm -f /usr/local/bin/mp-optimizer-boot.sh
-    rm -f /etc/fail2ban/jail.d/mp-defaults.conf
-
-    for f in /etc/systemd/system.conf /etc/systemd/user.conf; do
-        sed -i '/DefaultLimitNOFILE/d' "$f" 2>/dev/null || true
-    done
-
-    sysctl --system >> "$LOG_FILE" 2>&1 || true
-
-    swapoff /swapfile 2>/dev/null || true
-    rm -f /swapfile
-    sed -i '/\/swapfile/d' /etc/fstab
-
-    # Flush iptables DNS rules
-    for cmd in "iptables" "ip6tables"; do
-        $cmd -D OUTPUT -o lo -j ACCEPT 2>/dev/null || true
-        for dns_ip in 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 78.157.42.100 178.22.122.100; do
-            $cmd -D OUTPUT -p udp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
-            $cmd -D OUTPUT -p tcp --dport 53 -d "$dns_ip" -j ACCEPT 2>/dev/null || true
+    prompt_port() {
+        local name="$1" default="$2" protocol="$3" var_name="$4"
+        while true; do
+            read -rp "  Enter port for $name ($protocol) [Default: $default]: " val
+            val=${val:-$default}
+            if ! validate_port "$val"; then warn "Invalid port."; continue; fi
+            if ss -tulpn 2>/dev/null | grep -Eq ":${val}([^0-9]|$)"; then warn "Port $val is already in use by another service."; continue; fi
+            local is_dup=0
+            for up in "${used_ports[@]}"; do
+                if [ "$up" == "$val" ]; then is_dup=1; break; fi
+            done
+            if [ "$is_dup" -eq 1 ]; then warn "Port $val is already selected for another inbound."; continue; fi
+            used_ports+=("$val")
+            eval "$var_name=\"$val\""
+            break
         done
-        $cmd -D OUTPUT -p udp --dport 53 -j DROP 2>/dev/null || true
-        $cmd -D OUTPUT -p tcp --dport 53 -j DROP 2>/dev/null || true
-        $cmd -t mangle -D POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    done
+    }
 
-    mkdir -p /etc/iptables
-    iptables-save  > /etc/iptables/rules.v4 2>/dev/null || true
-    ip6tables-save > /etc/iptables/rules.v6 2>/dev/null || true
+    prompt_port "VIP-Main" "443" "VLESS" "p_main"
+    prompt_port "VIP-Fast" "2095" "Shadowsocks" "p_fast"
+    prompt_port "VIP-Gaming" "2052" "VMess" "p_gaming"
+    prompt_port "VIP-Web" "8443" "VLESS" "p_web"
 
-    if [ -L /etc/resolv.conf ]; then
-        rm -f /etc/resolv.conf
-    else
-        chattr -i /etc/resolv.conf 2>/dev/null || true
-        rm -f /etc/resolv.conf
+    info "Safely stopping 3x-ui to prevent database memory overwrite..."
+    systemctl stop x-ui >/dev/null 2>&1 || true
+    sleep 3
+
+    local shared_uuid shared_ss_pass
+    shared_uuid=$(gen_uuid)
+    shared_ss_pass=$(rand_str)
+
+    local stream_json='{"network":"tcp","security":"none","tcpSettings":{"acceptProxyProtocol":false,"header":{"type":"none"}},"sockopt":{"acceptProxyProtocol":false,"tcpFastOpen":false,"tcpKeepAliveIdle":10,"tcpKeepAliveInterval":5,"tcpNoDelay":true}}'
+    local sniff_normal='{"enabled":true,"destOverride":["http","tls","quic"],"metadataOnly":false,"routeOnly":false}'
+
+    local set_main='{"clients":[{"id":"'"${shared_uuid}"'","flow":"","email":"VIP-Main","limitIp":0,"totalGB":0,"expiryTime":0,"enable":true,"tgId":0,"subId":""}],"decryption":"none","fallbacks":[]}'
+    local set_fast='{"method":"chacha20-ietf-poly1305","password":"'"${shared_ss_pass}"'","email":"VIP-Fast","level":0,"network":"tcp,udp"}'
+    local set_gaming='{"clients":[{"id":"'"${shared_uuid}"'","alterId":0,"email":"VIP-Gaming","limitIp":0,"totalGB":0,"expiryTime":0,"enable":true,"tgId":0,"subId":""}],"disableInsecureEncryption":false}'
+    local set_web='{"clients":[{"id":"'"${shared_uuid}"'","flow":"","email":"VIP-Web","limitIp":0,"totalGB":0,"expiryTime":0,"enable":true,"tgId":0,"subId":""}],"decryption":"none","fallbacks":[]}'
+
+    local ADMIN_USER_ID
+    ADMIN_USER_ID=$(sqlite3 /etc/x-ui/x-ui.db "SELECT id FROM users WHERE is_admin=1 LIMIT 1;" 2>/dev/null || echo 1)
+    ADMIN_USER_ID=${ADMIN_USER_ID:-1}
+    if ! [[ "$ADMIN_USER_ID" =~ ^[0-9]+$ ]]; then
+        ADMIN_USER_ID=1
     fi
-    {
-        printf 'nameserver 8.8.8.8\n'
-        printf 'nameserver 1.1.1.1\n'
-    } > /etc/resolv.conf
-    systemctl enable systemd-resolved 2>/dev/null || true
-    systemctl restart systemd-resolved 2>/dev/null || true
 
-    # Remove Auto-Reboot Cron
-    local tmpfile
-    tmpfile=$(mktemp /tmp/mp-cron.XXXXXX)
-    crontab -l 2>/dev/null | grep -v '/sbin/reboot' | grep -v '/sbin/shutdown -r' > "$tmpfile" || true
-    crontab "$tmpfile"
-    rm -f "$tmpfile"
+    local cols="user_id, up, down, total, remark, enable, expiry_time, listen, port, protocol, settings, stream_settings, tag, sniffing"
 
-    if [ -f /usr/local/x-ui/x-ui ]; then
-        systemctl stop x-ui 2>/dev/null || true
-        /usr/local/x-ui/x-ui uninstall 2>/dev/null || true
-        rm -rf /usr/local/x-ui /etc/x-ui
+    local v_m="${ADMIN_USER_ID}, 0, 0, 0, 'VIP-Main', 1, 0, '', ${p_main}, 'vless', '${set_main}', '${stream_json}', 'inbound-${p_main}', '${sniff_normal}'"
+    local v_f="${ADMIN_USER_ID}, 0, 0, 0, 'VIP-Fast', 1, 0, '', ${p_fast}, 'shadowsocks', '${set_fast}', '${stream_json}', 'inbound-${p_fast}', '${sniff_normal}'"
+    local v_g="${ADMIN_USER_ID}, 0, 0, 0, 'VIP-Gaming', 1, 0, '', ${p_gaming}, 'vmess', '${set_gaming}', '${stream_json}', 'inbound-${p_gaming}', '${sniff_normal}'"
+    local v_w="${ADMIN_USER_ID}, 0, 0, 0, 'VIP-Web', 1, 0, '', ${p_web}, 'vless', '${set_web}', '${stream_json}', 'inbound-${p_web}', '${sniff_normal}'"
+
+    find /etc/x-ui/ -name "x-ui.db.bak.*" -type f -mtime +7 -delete 2>/dev/null || true
+    cp /etc/x-ui/x-ui.db "/etc/x-ui/x-ui.db.bak.$(date +%s)"
+
+    info "Clearing previous VIP Inbounds to prevent port conflicts..."
+    sqlite3 /etc/x-ui/x-ui.db "DELETE FROM inbounds WHERE port IN (${p_main}, ${p_fast}, ${p_gaming}, ${p_web}) OR tag IN ('inbound-${p_main}', 'inbound-${p_fast}', 'inbound-${p_gaming}', 'inbound-${p_web}');" >/dev/null 2>&1 || true
+
+    local sql_query="PRAGMA journal_mode=WAL; BEGIN EXCLUSIVE; INSERT INTO inbounds (${cols}) VALUES (${v_m}); INSERT INTO inbounds (${cols}) VALUES (${v_f}); INSERT INTO inbounds (${cols}) VALUES (${v_g}); INSERT INTO inbounds (${cols}) VALUES (${v_w}); COMMIT;"
+
+    if ! sqlite3 /etc/x-ui/x-ui.db "$sql_query" >/dev/null 2>&1; then
+        local last_bak
+        last_bak=$(ls -t /etc/x-ui/x-ui.db.bak.* 2>/dev/null | head -1)
+        if [ -f "$last_bak" ]; then
+            cp "$last_bak" /etc/x-ui/x-ui.db
+        fi
+        systemctl start x-ui >/dev/null 2>&1 || true
+        fail "Injection failed. Restored previous database."
+        pause
+        return
     fi
-    systemctl daemon-reload
-    ok "Factory Reset Complete."
-    log "Factory reset performed"
+
+    systemctl start x-ui >/dev/null 2>&1 || true
+
+    echo ""
+    sep
+    ok "VIP Inbounds active with Shared Client Architecture!"
+    echo -e "  ${WHITE}Shared UUID:${NC}     ${CYAN}${shared_uuid}${NC}"
+    echo -e "  ${WHITE}SS Password:${NC}     ${CYAN}${shared_ss_pass}${NC}"
+    echo -e "  ${YELLOW}Note:${NC} Delete the default 'VIP-*' clients in the panel and add your own."
+    sep
+    
     pause
 }
-
-# ══════════════════════════════════════════════════════════════
-# MENUS
-# ══════════════════════════════════════════════════════════════
 
 menu_3xui() {
     while true; do
         banner
         echo -e "  ${GRAY}3X-UI MANAGEMENT${NC}"
-        echo -e "  ${CYAN}1${NC}   Install 3x-ui Core"
-        echo -e "  ${CYAN}2${NC}   Inject 4 VIP Inbounds"
-        echo ""
-        echo -e "  ${GRAY}0   Back to the main page${NC}"
-        echo ""
+        echo -e "  ${CYAN}1${NC}   Install & Optimize 3x-ui"
+        echo -e "  ${CYAN}2${NC}   Inject VIP Inbounds (Shared Client)"
+        echo -e "  ${GRAY}0   Back to main menu${NC}\n"
+
         local ch=""
         read -rp "  Choose option: " ch || true
-        case $ch in
+
+        case "$ch" in
             1) do_install_3xui ;;
             2) do_inject_inbounds ;;
             0) return ;;
-            *) fail "Invalid command."; sleep 1 ;;
+            *) fail "Invalid selection."; sleep 1 ;;
         esac
     done
 }
 
-menu_sshvpn() {
+# ─── OPTION 4: SSH VPN ENGINE ──────────────────────────────────
+do_install_ssh() {
+    banner
+    echo -e "  ${CYAN}Installing SSH VPN Tunneling Engine...${NC}\n"
+
+    if ! grep -q "/bin/false" /etc/shells; then
+        echo "/bin/false" >> /etc/shells
+    fi
+
+    getent group vpnproxy >/dev/null 2>&1 || groupadd vpnproxy >/dev/null 2>&1 || true
+
+    cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
+
+    awk '
+        /^[ \t]*Match[ \t]+Group[ \t]+vpnproxy/ { skip=1; next }
+        skip && /^[ \t]*Match/ { skip=0 }
+        !skip { print }
+    ' /etc/ssh/sshd_config > /etc/ssh/sshd_config.tmp
+    mv /etc/ssh/sshd_config.tmp /etc/ssh/sshd_config
+
+    sed -i '/# --- MP-CORE SSH START ---/,/# --- MP-CORE SSH END ---/d' /etc/ssh/sshd_config
+
+    cat > "$TMP_DIR/mp_block.txt" <<'SSHEOF'
+# --- MP-CORE SSH START ---
+UseDNS no
+GSSAPIAuthentication no
+IPQoS cs0
+Compression no
+TCPKeepAlive yes
+
+Match Group vpnproxy
+    PasswordAuthentication yes
+    PermitEmptyPasswords no
+    AllowTcpForwarding yes
+    X11Forwarding no
+    PermitTTY no
+# --- MP-CORE SSH END ---
+SSHEOF
+
+    if grep -q "^Match " /etc/ssh/sshd_config; then
+        awk 'NR==FNR {block = block $0 "\n"; next} /^Match / && !inserted {printf "%s", block; inserted=1} {print}' "$TMP_DIR/mp_block.txt" /etc/ssh/sshd_config > /etc/ssh/sshd_config.tmp
+    else
+        cat /etc/ssh/sshd_config > /etc/ssh/sshd_config.tmp
+        cat "$TMP_DIR/mp_block.txt" >> /etc/ssh/sshd_config.tmp
+    fi
+
+    if sshd -t -f /etc/ssh/sshd_config.tmp 2>/dev/null; then
+        mv /etc/ssh/sshd_config.tmp /etc/ssh/sshd_config
+        systemctl restart sshd >/dev/null 2>&1 || systemctl restart ssh >/dev/null 2>&1 || true
+        ok "SSH VPN Engine configured successfully."
+    else
+        fail "SSH syntax error detected. Reverted to backup."
+        mv /etc/ssh/sshd_config.bak /etc/ssh/sshd_config
+        rm -f /etc/ssh/sshd_config.tmp
+        pause
+        return
+    fi
+
+    local arch
+    arch=$(uname -m)
+
+    if [ "$arch" == "x86_64" ] || [ "$arch" == "aarch64" ]; then
+        local TOTAL_RAM_MB
+        TOTAL_RAM_MB=$(get_ram_mb)
+
+        local SWAP_EXISTS
+        SWAP_EXISTS=$(swapon --show --noheadings 2>/dev/null | wc -l)
+
+        if [ "$TOTAL_RAM_MB" -lt 512 ] && [ "$SWAP_EXISTS" -eq 0 ]; then
+            warn "Insufficient RAM (<512MB) and no SWAP. BadVPN compilation skipped."
+        else
+            if [ ! -x /usr/local/bin/badvpn-udpgw ]; then
+                info "Installing BadVPN compiler dependencies..."
+                apt-get update -y >/dev/null 2>&1 || true
+                apt-get install -yq --no-install-recommends cmake make gcc git build-essential >/dev/null 2>&1 || true
+
+                local tmp_badvpn
+                tmp_badvpn=$(mktemp -d "$TMP_DIR/badvpn.XXXXXX")
+
+                if git clone https://github.com/ambrop72/badvpn.git "$tmp_badvpn" >/dev/null 2>&1; then
+                    (
+                        set +e
+                        cd "$tmp_badvpn" || exit 1
+                        mkdir -p build && cd build
+                        cmake .. -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 >/dev/null 2>&1
+                        info "Compiling BadVPN core (Please wait 1-3 minutes)..."
+                        make -j1 >/dev/null 2>&1
+                        if [ -f udpgw/badvpn-udpgw ]; then
+                            mv udpgw/badvpn-udpgw /usr/local/bin/badvpn-udpgw
+                            chmod +x /usr/local/bin/badvpn-udpgw
+                        fi
+                    )
+                    rm -rf "$tmp_badvpn"
+                fi
+            fi
+
+            if [ -x /usr/local/bin/badvpn-udpgw ]; then
+                cat > /etc/systemd/system/badvpn.service <<'SVC_EOF'
+[Unit]
+Description=BadVPN UDPGW Service
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/badvpn-udpgw --listen-addr 127.0.0.1:7300 --max-clients 1000
+LimitNOFILE=1048576
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+SVC_EOF
+
+                systemctl daemon-reload >/dev/null 2>&1 || true
+                systemctl enable badvpn >/dev/null 2>&1 || true
+                systemctl restart badvpn >/dev/null 2>&1 || true
+
+                ok "UDP Gateway compiled & active on port 7300."
+            fi
+        fi
+    fi
+
+    info "Installing Stunnel4 for SSL/SSH Obfuscation..."
+    apt-get install -yq stunnel4 >/dev/null 2>&1 || true
+    
+    if command -v stunnel4 >/dev/null 2>&1 || [ -f /usr/bin/stunnel4 ]; then
+        mkdir -p /etc/stunnel
+        openssl req -new -x509 -days 3650 -nodes \
+            -out /etc/stunnel/stunnel.pem \
+            -keyout /etc/stunnel/stunnel.pem \
+            -subj "/C=US/ST=State/L=City/O=Org/CN=www.google.com" >/dev/null 2>&1
+            
+        local ssh_port
+        ssh_port=$(get_active_ssh_port)
+        
+        local stunnel_port=2083
+        if ss -tulpn 2>/dev/null | grep -Eq ":${stunnel_port}([^0-9]|$)"; then
+            stunnel_port=443
+            if ss -tulpn 2>/dev/null | grep -Eq ":${stunnel_port}([^0-9]|$)"; then
+                stunnel_port=222
+                if ss -tulpn 2>/dev/null | grep -Eq ":${stunnel_port}([^0-9]|$)"; then
+                    stunnel_port=2222
+                fi
+            fi
+        fi
+
+        cat > /etc/stunnel/stunnel.conf <<STUNNEL_EOF
+pid = /var/run/stunnel.pid
+cert = /etc/stunnel/stunnel.pem
+[ssh]
+accept = ${stunnel_port}
+connect = 127.0.0.1:${ssh_port}
+STUNNEL_EOF
+
+        if [ -f /etc/default/stunnel4 ]; then
+            sed -i 's/ENABLED=0/ENABLED=1/' /etc/default/stunnel4
+        fi
+        
+        local STUNNEL_SVC
+        STUNNEL_SVC=$(systemctl list-unit-files 2>/dev/null | grep -E '^stunnel4?\.service' | awk '{print $1}' | head -1 || true)
+        [ -z "$STUNNEL_SVC" ] && STUNNEL_SVC="stunnel4"
+        
+        systemctl enable "$STUNNEL_SVC" >/dev/null 2>&1 || true
+        systemctl restart "$STUNNEL_SVC" >/dev/null 2>&1 || true
+        
+        if ! systemctl is-active --quiet "$STUNNEL_SVC" 2>/dev/null; then
+            stunnel4 /etc/stunnel/stunnel.conf >/dev/null 2>&1 || true
+        fi
+        
+        ok "Stunnel active on port ${stunnel_port} (SSL wrapping SSH)."
+        echo -e "  ${YELLOW}SNI Host:${NC}    ${WHITE}www.google.com${NC}"
+    else
+        warn "Stunnel installation failed."
+    fi
+
+    ok "SSH VPN Engine installed."
+    pause
+}
+
+do_add_ssh_client() {
+    banner
+    echo -e "  ${CYAN}Create SSH VPN Client${NC}\n"
+
+    local c_name=""
+    read -rp "  Enter Client Name: " c_name
+
+    if [[ ! "$c_name" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+        fail "Invalid username format."
+        pause
+        return
+    fi
+
+    if id "$c_name" >/dev/null 2>&1; then
+        fail "User already exists."
+        pause
+        return
+    fi
+
+    local c_pass=""
+    read -rsp "  Enter Password (empty for auto): " c_pass
+    echo ""
+
+    if [ -z "$c_pass" ]; then
+        c_pass=$(rand_str)
+        c_pass=${c_pass:0:12}
+    fi
+
+    getent group vpnproxy >/dev/null 2>&1 || groupadd vpnproxy >/dev/null 2>&1 || true
+
+    if ! useradd -m -s /bin/false -g vpnproxy "$c_name" 2>/dev/null; then
+        fail "Failed to create user '$c_name' at OS level."
+        pause
+        return
+    fi
+    echo "$c_name:$c_pass" | chpasswd >/dev/null 2>&1 || true
+
+    local server_ip
+    server_ip=$(get_server_ip)
+
+    if [ "$server_ip" == "UNREACHABLE" ]; then
+        fail "Public IP unavailable. Client link cannot be generated safely."
+        pause
+        return
+    fi
+
+    local link="ssh://${c_name}:${c_pass}@${server_ip}:$(get_active_ssh_port)#${c_name}"
+
+    local enc_key
+    enc_key=$(get_enc_key)
+
+    local tmp_enc
+    tmp_enc=$(mktemp "$TMP_DIR/clients.XXXXXX")
+
+    if [ -f "$enc_file" ]; then
+        if ! openssl enc -d -aes-256-cbc -a -salt -pbkdf2 -iter 10000 -pass pass:"$enc_key" < "$enc_file" > "$tmp_enc" 2>/dev/null; then
+            fail "Failed to decrypt existing client store. Aborting to prevent data loss."
+            rm -f "$tmp_enc"
+            pause
+            return
+        fi
+    fi
+
+    echo "$c_name|$link" >> "$tmp_enc"
+
+    if openssl enc -aes-256-cbc -a -salt -pbkdf2 -iter 10000 -pass pass:"$enc_key" < "$tmp_enc" > "${enc_file}.tmp"; then
+        mv "${enc_file}.tmp" "$enc_file"
+        chmod 600 "$enc_file"
+        rm -f "$tmp_enc"
+        echo ""
+        ok "Client Generated! Direct URI: ${WHITE}${link}${NC}"
+        
+        if pgrep -x stunnel4 >/dev/null 2>&1 || pgrep -x stunnel >/dev/null 2>&1; then
+            local st_port
+            st_port=$(grep -E '^accept' /etc/stunnel/stunnel.conf 2>/dev/null | awk '{print $3}' | grep -oE '[0-9]+$' || echo "2083")
+            echo -e "\n  ${CYAN}SSL Obfuscation (Stunnel) Details for HTTP Injector / TLS Tunnel:${NC}"
+            echo -e "  ${WHITE}Proxy Port:${NC}  ${GREEN}${st_port}${NC}"
+            echo -e "  ${WHITE}SNI Host:${NC}    ${GREEN}www.google.com${NC}"
+            echo -e "  ${WHITE}Real SSH:${NC}    ${GRAY}${server_ip}:$(get_active_ssh_port)${NC}"
+        fi
+    else
+        fail "Failed to encrypt client store."
+    fi
+
+    pause
+}
+
+do_delete_ssh_client() {
+    banner
+    echo -e "  ${CYAN}Delete SSH VPN Client${NC}\n"
+
+    local c_name=""
+    read -rp "  Enter Client Name to delete: " c_name
+
+    if [[ ! "$c_name" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+        fail "Invalid username format."
+        pause
+        return
+    fi
+
+    if ! id "$c_name" >/dev/null 2>&1; then
+        fail "User '$c_name' does not exist."
+        pause
+        return
+    fi
+
+    info "Revoking access and deleting user '$c_name'..."
+    
+    pkill -9 -u "$c_name" >/dev/null 2>&1 || true
+    
+    if userdel -r "$c_name" >/dev/null 2>&1; then
+        ok "User '$c_name' deleted successfully."
+    else
+        userdel "$c_name" >/dev/null 2>&1
+        ok "User '$c_name' deleted (home directory cleanup skipped)."
+    fi
+
+    local enc_key
+    enc_key=$(get_enc_key)
+    
+    if [ -f "$enc_file" ]; then
+        if openssl enc -d -aes-256-cbc -a -salt -pbkdf2 -iter 10000 -pass pass:"$enc_key" < "$enc_file" > "$TMP_DIR/clients_filtered.txt" 2>/dev/null; then
+            grep -v "^${c_name}|" "$TMP_DIR/clients_filtered.txt" > "$TMP_DIR/clients_new.txt"
+            if openssl enc -aes-256-cbc -a -salt -pbkdf2 -iter 10000 -pass pass:"$enc_key" < "$TMP_DIR/clients_new.txt" > "${enc_file}.tmp" 2>/dev/null; then
+                mv "${enc_file}.tmp" "$enc_file"
+                chmod 600 "$enc_file"
+                ok "Removed '$c_name' from encrypted client database."
+            fi
+        fi
+    fi
+
+    pause
+}
+
+do_list_ssh_clients() {
+    banner
+    echo -e "  ${CYAN}Stored SSH VPN Clients${NC}\n"
+    
+    if [ ! -f "$enc_file" ] || [ ! -s "$enc_file" ]; then
+        fail "No encrypted client database found."
+        pause
+        return
+    fi
+    
+    local enc_key
+    enc_key=$(get_enc_key)
+    
+    info "Decrypting client store..."
+    echo ""
+    
+    if openssl enc -d -aes-256-cbc -a -salt -pbkdf2 -iter 10000 -pass pass:"$enc_key" < "$enc_file" > "$TMP_DIR/dec_out" 2>/dev/null; then
+        while IFS='|' read -r name link; do
+            if [ -n "$name" ]; then
+                echo -e "  ${GREEN}►${NC} ${WHITE}${name}${NC}"
+                echo -e "    ${GRAY}${link}${NC}\n"
+            fi
+        done < "$TMP_DIR/dec_out"
+    else
+        fail "Decryption failed. Key mismatch or corrupted file."
+    fi
+    
+    pause
+}
+
+menu_ssh_vpn() {
     while true; do
         banner
         echo -e "  ${GRAY}SSH VPN MANAGEMENT${NC}"
-        echo -e "  ${CYAN}1${NC}   Install SSH VPN"
-        echo -e "  ${CYAN}2${NC}   Add Client"
-        echo -e "  ${CYAN}3${NC}   Remove Client"
-        echo -e "  ${CYAN}4${NC}   List Clients"
-        echo -e "  ${CYAN}5${NC}   Lock/Unlock Client"
-        echo -e "  ${CYAN}6${NC}   Change Port"
-        echo -e "  ${CYAN}7${NC}   Set Domain"
-        echo -e "  ${CYAN}8${NC}   Change Password"
-        echo ""
-        echo -e "  ${GRAY}0   Back to the main page${NC}"
-        echo ""
+        echo -e "  ${CYAN}1${NC}   Install SSH VPN Engine (BadVPN + Stunnel4)"
+        echo -e "  ${CYAN}2${NC}   Add Client Profile"
+        echo -e "  ${CYAN}3${NC}   List Existing Clients & Links"
+        echo -e "  ${CYAN}4${NC}   Delete Client Profile"
+        echo -e "  ${GRAY}0   Back to main menu${NC}\n"
+
         local ch=""
         read -rp "  Choose option: " ch || true
-        case $ch in
-            1) do_ssh_vpn ;;
-            2) do_add_user ;;
-            3) do_remove_user ;;
-            4) do_list_users ;;
-            5) do_lock_user ;;
-            6) do_change_port ;;
-            7) do_change_domain ;;
-            8) do_change_pass ;;
+
+        case "$ch" in
+            1) do_install_ssh ;;
+            2) do_add_ssh_client ;;
+            3) do_list_ssh_clients ;;
+            4) do_delete_ssh_client ;;
             0) return ;;
-            *) fail "Invalid command."; sleep 1 ;;
+            *) fail "Invalid selection."; sleep 1 ;;
         esac
     done
 }
 
-menu_uninstall() {
+# ─── OPTION 5: MASTERDNSVPN ────────────────────────────────────
+do_install_masterdns() {
+    banner
+    echo -e "  ${CYAN}Installing MasterDnsVPN...${NC}\n"
+
+    info "Preparing Port 53 for tunneling..."
+
+    if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+        mkdir -p /etc/systemd/resolved.conf.d/
+        echo -e "[Resolve]\nDNSStubListener=no" > /etc/systemd/resolved.conf.d/mp-dns-stub.conf
+        systemctl restart systemd-resolved >/dev/null 2>&1 || true
+        ok "systemd-resolved freed Port 53."
+    fi
+
+    sleep 2
+
+    if ss -tulpn 2>/dev/null | awk 'NR>1 {
+        if ($5 ~ /^127\.|^(\[::1\])|^\[?::1\]?/) next;
+        n=split($5, a, ":");
+        if (a[n] == 53) print;
+    }' | grep -q .; then
+        fail "Port 53 is occupied by another public service. MasterDnsVPN requires exclusive access."
+        pause
+        return
+    fi
+
+    command -v curl >/dev/null 2>&1 || apt-get install -yq curl >/dev/null 2>&1 || true
+
+    local tmp_dns
+    tmp_dns=$(mktemp "$TMP_DIR/masterdns.XXXXXX")
+
+    if curl -fsSL -o "$tmp_dns" "https://raw.githubusercontent.com/masterking32/MasterDnsVPN/main/server_linux_install.sh" && bash -n "$tmp_dns"; then
+        info "Launching MasterDnsVPN interactive installer..."
+        bash "$tmp_dns" || true
+        rm -f "$tmp_dns"
+    else
+        rm -f "$tmp_dns"
+        fail "Failed to fetch installer."
+        pause
+        return
+    fi
+
+    ok "MasterDnsVPN Setup Finished."
+    pause
+}
+
+# ─── OPTION 6: AMNEZIA WG EASY ─────────────────────────────────
+do_install_amnezia() {
+    banner
+    echo -e "  ${CYAN}Installing Amnezia WG Easy (MCI Speed Boost)...${NC}\n"
+
+    if ! command -v docker >/dev/null 2>&1; then
+        info "Docker engine not found. Installing via official script..."
+        curl -fsSL https://get.docker.com | sh >/dev/null 2>&1 || { fail "Docker installation failed."; pause; return; }
+        systemctl enable --now docker >/dev/null 2>&1 || true
+        ok "Docker installed successfully."
+    fi
+
+    local am_pass=""
+    read -rsp "  Enter Admin Password for Web UI: " am_pass
+    echo ""
+    if [ -z "$am_pass" ]; then
+        fail "Password cannot be empty."
+        pause
+        return
+    fi
+
+    local server_ip
+    server_ip=$(get_server_ip)
+    if [ "$server_ip" == "UNREACHABLE" ]; then
+        fail "Public IP unavailable."
+        pause
+        return
+    fi
+
+    local am_ui_port=51821
+    local am_wg_port=35793
+    
+    while ss -tulpn 2>/dev/null | grep -Eq ":${am_ui_port}([^0-9]|$)"; do
+        am_ui_port=$((am_ui_port + 1))
+    done
+    
+    while ss -tulpn 2>/dev/null | grep -Eq ":${am_wg_port}([^0-9]|$)"; do
+        am_wg_port=$((am_wg_port + 1))
+    done
+
+    local main_iface
+    main_iface=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}' | head -1 || echo "eth0")
+
+    info "Deploying Amnezia WG Easy container..."
+    
+    docker stop amnezia-wg-easy >/dev/null 2>&1 || true
+    docker rm amnezia-wg-easy >/dev/null 2>&1 || true
+
+    local docker_out
+    docker_out=$(docker run -d \
+      --name=amnezia-wg-easy \
+      -e LANGUAGE=en \
+      -e WG_HOST="$server_ip" \
+      -e PASSWORD="$am_pass" \
+      -e PORT="$am_ui_port" \
+      -e WG_PORT="$am_wg_port" \
+      -e WG_MTU=1380 \
+      -e WG_PERSISTENT_KEEPALIVE=25 \
+      -e WG_DEFAULT_DNS=1.1.1.1 \
+      -e JC=2 \
+      -e JMIN=30 \
+      -e JMAX=200 \
+      -e S1=40 \
+      -e S2=40 \
+      -v ~/.amnezia-wg-easy:/etc/wireguard \
+      -p "${am_wg_port}:${am_wg_port}/udp" \
+      -p "${am_ui_port}:${am_ui_port}/tcp" \
+      --cap-add=NET_ADMIN \
+      --cap-add=SYS_MODULE \
+      --sysctl="net.ipv4.conf.all.src_valid_mark=1" \
+      --sysctl="net.ipv4.ip_forward=1" \
+      --device=/dev/net/tun:/dev/net/tun \
+      --restart unless-stopped \
+      ghcr.io/spcfox/amnezia-wg-easy 2>&1)
+      
+    if [ $? -ne 0 ]; then
+        fail "Docker container failed to start."
+        echo -e "  ${RED}Error:${NC} $docker_out"
+        pause
+        return
+    fi
+
+    info "Waiting for Amnezia backend to initialize..."
+    local wait_count=0
+    local backend_ready=0
+    while [ $wait_count -lt 30 ]; do
+        if docker logs amnezia-wg-easy 2>&1 | grep -q "Server Listening"; then
+            backend_ready=1
+            break
+        fi
+        sleep 1
+        wait_count=$((wait_count + 1))
+    done
+    
+    if [ "$backend_ready" -eq 0 ]; then
+        warn "Backend initialization timed out. It may take a few extra seconds to load."
+    else
+        info "Backend ready. Stabilizing Web UI session (prevents double-password prompt)..."
+        sleep 12
+    fi
+
+    info "Applying host-level routing rules (Idempotent)..."
+    iptables -C FORWARD -i wg0 -j ACCEPT 2>/dev/null || iptables -A FORWARD -i wg0 -j ACCEPT 2>/dev/null || true
+    iptables -C FORWARD -o wg0 -j ACCEPT 2>/dev/null || iptables -A FORWARD -o wg0 -j ACCEPT 2>/dev/null || true
+    iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$main_iface" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o "$main_iface" -j MASQUERADE 2>/dev/null || true
+
+    local ipt_bin
+    ipt_bin=$(command -v iptables || echo "/sbin/iptables")
+    
+    cat > /etc/systemd/system/mp-amnezia-routes.service <<EOF_SVC
+[Unit]
+Description=MP-Core Amnezia WG Routing Rules
+After=network-online.target docker.service snap.docker.dockerd.service
+Wants=docker.service snap.docker.dockerd.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c '${ipt_bin} -C FORWARD -i wg0 -j ACCEPT 2>/dev/null || ${ipt_bin} -A FORWARD -i wg0 -j ACCEPT'
+ExecStart=/bin/bash -c '${ipt_bin} -C FORWARD -o wg0 -j ACCEPT 2>/dev/null || ${ipt_bin} -A FORWARD -o wg0 -j ACCEPT'
+ExecStart=/bin/bash -c '${ipt_bin} -t nat -C POSTROUTING -s 10.8.0.0/24 -o ${main_iface} -j MASQUERADE 2>/dev/null || ${ipt_bin} -t nat -A POSTROUTING -s 10.8.0.0/24 -o ${main_iface} -j MASQUERADE'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF_SVC
+    
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable mp-amnezia-routes >/dev/null 2>&1 || true
+
+    echo ""
+    sep
+    ok "Amnezia WG Easy deployed with MCI Speed Boost!"
+    echo -e "  ${WHITE}Web UI URL:${NC} ${GREEN}http://${server_ip}:${am_ui_port}${NC}"
+    echo -e "  ${WHITE}Username:${NC}   ${YELLOW}(Use default or leave blank if prompted)${NC}"
+    echo -e "  ${WHITE}Password:${NC}   ${CYAN}The password you just entered${NC}"
+    echo -e "\n  ${YELLOW}Note:${NC} Run Option 8 to open ports ${am_wg_port}/${am_ui_port} in UFW."
+    sep
+    
+    pause
+}
+
+# ─── OPTION 7: DAILY AUTO REBOOT ───────────────────────────────
+do_auto_reboot() {
     while true; do
         banner
-        echo -e "  ${GRAY}UNINSTALLERS${NC}"
-        echo -e "  ${RED}1${NC}   Uninstall 3x-ui"
-        echo -e "  ${RED}2${NC}   Uninstall SSH VPN"
-        echo -e "  ${RED}3${NC}   Remove mp-core Script"
-        echo ""
-        echo -e "  ${GRAY}DANGER ZONE${NC}"
-        echo -e "  ${RED}99${NC}  Factory Reset"
-        echo ""
-        echo -e "  ${GRAY}0   Back to the main page${NC}"
-        echo ""
+        echo -e "  ${CYAN}Automated Maintenance Scheduler${NC}\n"
+
+        local current_cron="Disabled"
+        if [ -f /etc/cron.d/mp-reboot ]; then
+            current_cron=$(awk '{print $2":"$1}' /etc/cron.d/mp-reboot 2>/dev/null || true)
+        fi
+
+        echo -e "  ${GRAY}System Time: ${WHITE}$(date +'%H:%M')${NC} | ${GRAY}Scheduled Reboot: ${WHITE}${current_cron}${NC}\n"
+        echo -e "  ${CYAN}1${NC}   Schedule Daily Reboot (e.g., 04:00)"
+        echo -e "  ${CYAN}2${NC}   Disable Reboot"
+        echo -e "  ${GRAY}0   Back to main menu${NC}\n"
+
         local ch=""
         read -rp "  Choose option: " ch || true
-        case $ch in
-            1)  do_uninstall_3xui ;;
-            2)  do_uninstall_sshvpn ;;
-            3)  do_remove_script ;;
-            99) do_factory_reset ;;
-            0)  return ;;
-            *)  fail "Invalid command."; sleep 1 ;;
+
+        case "$ch" in
+            1)
+                local rb_time=""
+                read -rp "  Enter time (HH:MM 24h): " rb_time
+
+                if [[ "$rb_time" =~ ^([01][0-9]|2[0-3]):([0-5][0-9])$ ]]; then
+                    local hr="${BASH_REMATCH[1]}"
+                    local min="${BASH_REMATCH[2]}"
+                    local s_path
+                    s_path=$(command -v shutdown || echo "/sbin/shutdown")
+                    echo "$min $hr * * * root $s_path -r now" > /etc/cron.d/mp-reboot
+                    systemctl restart cron >/dev/null 2>&1 || systemctl restart crond >/dev/null 2>&1 || true
+                    ok "Reboot scheduled for $rb_time."
+                    pause
+                else
+                    fail "Invalid format."
+                    sleep 2
+                fi
+                ;;
+            2)
+                rm -f /etc/cron.d/mp-reboot
+                systemctl restart cron >/dev/null 2>&1 || true
+                ok "Disabled."
+                pause
+                ;;
+            0)
+                return
+                ;;
         esac
     done
 }
 
+# ─── OPTION 8: AUTO-SECURE UFW ─────────────────────────────────
+do_auto_secure_ufw() {
+    banner
+    echo -e "  ${CYAN}Auto-Secure UFW Firewall (Intelligent Port Detection)${NC}\n"
+
+    if ! command -v ufw >/dev/null 2>&1; then
+        info "Installing UFW..."
+        apt-get update -y >/dev/null 2>&1 || true
+        apt-get install -yq ufw >/dev/null 2>&1 || true
+    fi
+
+    if ! command -v ufw >/dev/null 2>&1; then
+        fail "UFW installation failed."
+        pause
+        return
+    fi
+
+    info "Setting default policies (Deny Incoming, Allow Outgoing)..."
+    ufw default deny incoming >/dev/null 2>&1 || true
+    ufw default allow outgoing >/dev/null 2>&1 || true
+
+    local active_ssh
+    active_ssh=$(get_active_ssh_port)
+    
+    info "Lockout Prevention: Securing current SSH session on port ${active_ssh}..."
+    ufw allow "${active_ssh}/tcp" >/dev/null 2>&1 || true
+
+    info "Scanning for active listening public ports..."
+    local ports
+    ports=$(ss -tulpn | awk 'NR>1 {
+        if ($5 ~ /^127\.|^(\[::1\])|^\[?::1\]?/) next;
+        n=split($5, a, ":");
+        print a[n];
+    }' | sort -un)
+    
+    local count=0
+    for p in $ports; do
+        if validate_port "$p"; then
+            ufw allow "$p/tcp" >/dev/null 2>&1 || true
+            ufw allow "$p/udp" >/dev/null 2>&1 || true
+            count=$((count + 1))
+        fi
+    done
+    
+    ok "Detected and allowed ${count} active public ports."
+
+    info "Enabling UFW Firewall..."
+    ufw --force enable >/dev/null 2>&1 || true
+    
+    info "Deploying Auto-Track Cron Job (Future-Proofing)..."
+    mkdir -p /var/lib/mp-core
+    touch /var/lib/mp-core/ufw_ports.txt
+    
+    echo "$ports" > /var/lib/mp-core/ufw_ports.txt
+    
+    cat > /usr/local/bin/mp-ufw-sync.sh <<'EOF_SYNC'
+#!/bin/bash
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+STATE_FILE="/var/lib/mp-core/ufw_ports.txt"
+> "$STATE_FILE"
+CURRENT_PORTS=$(ss -tulpn | awk 'NR>1 {
+    if ($5 ~ /^127\.|^(\[::1\])|^\[?::1\]?/) next;
+    n=split($5, a, ":");
+    print a[n];
+}' | sort -un)
+
+for p in $CURRENT_PORTS; do
+    if [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ]; then
+        if ! ufw status | grep -qE "^$p/tcp\b.*ALLOW"; then
+            ufw allow "$p/tcp" >/dev/null 2>&1 || true
+        fi
+        if ! ufw status | grep -qE "^$p/udp\b.*ALLOW"; then
+            ufw allow "$p/udp" >/dev/null 2>&1 || true
+        fi
+        echo "$p" >> "$STATE_FILE"
+    fi
+done
+EOF_SYNC
+    
+    chmod +x /usr/local/bin/mp-ufw-sync.sh
+    
+    if [ ! -f /etc/cron.d/mp-ufw-sync ]; then
+        echo "*/15 * * * * root /usr/local/bin/mp-ufw-sync.sh" > /etc/cron.d/mp-ufw-sync
+        chmod 644 /etc/cron.d/mp-ufw-sync
+        systemctl restart cron >/dev/null 2>&1 || true
+    fi
+
+    echo ""
+    sep
+    ok "UFW Firewall armed, enabled, and auto-tracking new public ports!"
+    echo -e "  ${WHITE}SSH Port:${NC}    ${GREEN}${active_ssh}/tcp (Protected)${NC}"
+    echo -e "  ${WHITE}Auto-Track:${NC}  ${GREEN}Enabled (Every 15 mins)${NC}"
+    sep
+    
+    pause
+}
+
+# ─── OPTION 9: UNINSTALLER ─────────────────────────────────────
+do_uninstall() {
+    banner
+    echo -e "  ${RED}CLEANUP & UNINSTALLATION${NC}\n"
+
+    local un=""
+    read -rp "  Confirm full teardown of MP-Core components? (y/n): " un || true
+
+    if [[ "$un" =~ ^[Yy]$ ]]; then
+        local STUNNEL_SVC
+        STUNNEL_SVC=$(systemctl list-unit-files 2>/dev/null | grep -E '^stunnel4?\.service' | awk '{print $1}' | head -1 || true)
+        [ -z "$STUNNEL_SVC" ] && STUNNEL_SVC="stunnel4"
+
+        info "Terminating background services..."
+        systemctl stop badvpn "$STUNNEL_SVC" mp-amnezia-routes mp-optimizer-boot >/dev/null 2>&1 || true
+        systemctl disable badvpn "$STUNNEL_SVC" mp-amnezia-routes mp-optimizer-boot >/dev/null 2>&1 || true
+
+        rm -f /etc/systemd/system/badvpn.service
+        rm -f /etc/systemd/system/mp-amnezia-routes.service
+        rm -f /etc/systemd/system/mp-optimizer-boot.service
+        rm -f /usr/local/bin/mp-optimizer-boot.sh
+        rm -rf /etc/systemd/system/x-ui.service.d
+        rm -f /etc/cron.d/mp-reboot
+        rm -f /etc/cron.d/mp-ufw-sync
+        rm -f /usr/local/bin/mp-ufw-sync.sh
+        rm -f /etc/sysctl.d/99-mp-optimizer.conf
+        rm -f /etc/fail2ban/jail.d/mp-ssh.conf
+        rm -f /etc/systemd/resolved.conf.d/mp-dns.conf
+        rm -f /etc/systemd/resolved.conf.d/mp-dns-stub.conf
+        rm -f /etc/systemd/journald.conf.d/mp-limit.conf
+
+        info "Removing Stunnel..."
+        apt-get remove --purge -yq stunnel4 >/dev/null 2>&1 || true
+        rm -rf /etc/stunnel
+
+        info "Removing Amnezia WG Easy container..."
+        docker stop amnezia-wg-easy >/dev/null 2>&1 || true
+        docker rm amnezia-wg-easy >/dev/null 2>&1 || true
+        rm -rf ~/.amnezia-wg-easy
+
+        warn "Do you want to delete all SSH VPN client keys and users? (y/n)"
+        local wipe_u=""
+        read -rp "  " wipe_u || true
+
+        if [[ "$wipe_u" =~ ^[Yy]$ ]]; then
+            info "Cleaning user profiles..."
+            if getent group vpnproxy >/dev/null 2>&1; then
+                local vpn_gid
+                vpn_gid=$(getent group vpnproxy | cut -d: -f3)
+
+                if [ -n "$vpn_gid" ]; then
+                    local vpn_users
+                    vpn_users=$(awk -F: -v gid="$vpn_gid" '$4 == gid {print $1}' /etc/passwd)
+
+                    local u
+                    for u in $vpn_users; do
+                        if [ "$u" == "root" ] || [ "$u" == "$(logname 2>/dev/null || echo admin)" ]; then
+                            continue
+                        fi
+
+                        pkill -9 -u "$u" >/dev/null 2>&1 || true
+
+                        local wait_count=0
+                        while pgrep -u "$u" >/dev/null 2>&1 && [ "$wait_count" -lt 25 ]; do
+                            sleep 0.2
+                            wait_count=$((wait_count + 1))
+                        done
+
+                        userdel -f "$u" >/dev/null 2>&1 || true
+                    done
+                fi
+
+                groupdel vpnproxy >/dev/null 2>&1 || true
+            fi
+
+            rm -f /root/.mp-core-key /root/.ssh_vpn_clients.enc
+        fi
+
+        info "Removing SSH VPN Match block & Speed Tweaks..."
+        if [ -f /etc/ssh/sshd_config ]; then
+            sed -i '/# --- MP-CORE SSH START ---/,/# --- MP-CORE SSH END ---/d' /etc/ssh/sshd_config
+            
+            awk '
+                /^[ \t]*Match[ \t]+Group[ \t]+vpnproxy/ { skip=1; next }
+                skip && /^[ \t]*Match/ { skip=0 }
+                !skip { print }
+            ' /etc/ssh/sshd_config > /etc/ssh/sshd_config.tmp
+
+            if sshd -t -f /etc/ssh/sshd_config.tmp 2>/dev/null; then
+                mv /etc/ssh/sshd_config.tmp /etc/ssh/sshd_config
+                systemctl restart sshd >/dev/null 2>&1 || systemctl restart ssh >/dev/null 2>&1 || true
+            else
+                rm -f /etc/ssh/sshd_config.tmp
+            fi
+            
+            rm -f /etc/ssh/sshd_config.bak
+        fi
+
+        rm -rf /var/lib/mp-core
+        rm -f /var/log/mp-core.log
+        rm -f /etc/logrotate.d/mp-core
+        rm -f /usr/local/bin/badvpn-udpgw
+
+        if [ -f /swapfile ]; then
+            echo ""
+            local rm_swap=""
+            read -rp "  Do you also want to remove the emergency SWAP file? (y/n): " rm_swap || true
+
+            if [[ "$rm_swap" =~ ^[Yy]$ ]]; then
+                info "Deactivating and deleting SWAP..."
+                swapoff /swapfile 2>/dev/null || true
+                rm -f /swapfile
+                sed -i '/\/swapfile/d' /etc/fstab 2>/dev/null || true
+                ok "SWAP file purged."
+            fi
+        fi
+        
+        warn "Do you want to disable and reset UFW Firewall? (y/n)"
+        local ufw_rm=""
+        read -rp "  " ufw_rm || true
+        if [[ "$ufw_rm" =~ ^[Yy]$ ]]; then
+            ufw disable >/dev/null 2>&1 || true
+            apt-get remove --purge -yq ufw >/dev/null 2>&1 || true
+            ok "UFW removed."
+        fi
+
+        rm -f /usr/local/bin/mp-core
+
+        ok "All selected components removed successfully."
+        sep
+        exit 0
+    fi
+}
+
+# ─── MAIN ROUTER ───────────────────────────────────────────────
 run_menu() {
     while true; do
         banner
-        echo -e "  ${GRAY}MAIN MENU${NC}"
-        echo -e "  ${CYAN}1${NC}   Check IP Reachability (Check-Host Ping)"
-        echo -e "  ${CYAN}2${NC}   Ultra Optimizer (BBR · fq_codel · DNS · Security)"
-        echo -e "  ${CYAN}3${NC}   3x-ui Management"
-        echo -e "  ${CYAN}4${NC}   SSH VPN Management"
-        echo -e "  ${CYAN}5${NC}   Node Telemetry"
-        echo -e "  ${CYAN}6${NC}   Auto-Reboot Scheduler"
-        echo -e "  ${CYAN}7${NC}   Uninstallers"
-        echo ""
-        echo -e "  ${GRAY}0   Exit${NC}"
-        echo ""
+        echo -e "  ${GRAY}MAIN CONTROL PANEL${NC}"
+        echo -e "  ${CYAN}1${NC}   Check Global Reachability & Iran Latency"
+        echo -e "  ${CYAN}2${NC}   Run Ultra Optimizer (Fixed MSS 1360)"
+        echo -e "  ${CYAN}3${NC}   3x-ui Management & VIP Inbound Injection"
+        echo -e "  ${CYAN}4${NC}   SSH VPN Management (BadVPN + Stunnel4 SSL)"
+        echo -e "  ${CYAN}5${NC}   Install MasterDnsVPN (Port 53 Tunnel)"
+        echo -e "  ${CYAN}6${NC}   Install Amnezia WG Easy (Docker Web Panel)"
+        echo -e "  ${CYAN}7${NC}   Daily Auto Reboot Scheduler"
+        echo -e "  ${CYAN}8${NC}   Auto-Secure UFW Firewall (Auto-Detect Ports)"
+        echo -e "  ${RED}9${NC}   Uninstall / Clean Up MP-Core\n"
+        echo -e "  ${GRAY}0   Exit${NC}\n"
+
         local ch=""
         read -rp "  Choose option: " ch || true
-        case $ch in
-            1)  do_ping_check ;;
-            2)  do_optimizer ;;
-            3)  menu_3xui ;;
-            4)  menu_sshvpn ;;
-            5)  do_server_info ;;
-            6)  do_auto_reboot ;;
-            7)  menu_uninstall ;;
-            0)  clear; exit 0 ;;
-            *)  fail "Invalid command."; sleep 1 ;;
+
+        case "$ch" in
+            1) do_ping_check ;;
+            2) do_optimizer ;;
+            3) menu_3xui ;;
+            4) menu_ssh_vpn ;;
+            5) do_install_masterdns ;;
+            6) do_install_amnezia ;;
+            7) do_auto_reboot ;;
+            8) do_auto_secure_ufw ;;
+            9) do_uninstall ;;
+            0) clear 2>/dev/null || true; exit 0 ;;
+            *) fail "Invalid option."; sleep 1 ;;
         esac
     done
 }
 
 run_menu
-INNEREOF
+MAIN_EOF
 
 chmod +x /usr/local/bin/mp-core
 mp-core
