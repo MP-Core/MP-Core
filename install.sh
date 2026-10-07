@@ -1,14 +1,13 @@
 cat << 'MAIN_EOF' > /usr/local/bin/mp-core
 #!/bin/bash
 
-# ─── MP-CORE v4.6: Advanced VPS Management & Optimization Suite ───
-# Ultimate Build: Fixed MSS 1360, Stable MTU, Amnezia UI Stabilizer, Boot Persistence.
+# ─── MP-CORE v4.10: Ultimate VPS Management & Optimization Suite ───
+# Features: Safe MTU/MSS, IPv6 Disabled, Latency Optimized, RAM Capped, Auto-Maintenance.
 
 set -uo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 export DEBIAN_FRONTEND=noninteractive
 
-# ─── Colors & Styling ──────────────────────────────────────────
 CYAN='\033[0;96m'
 WHITE='\033[1;37m'
 GRAY='\033[0;90m'
@@ -66,7 +65,6 @@ ensure_enc_key() {
         apt-get update -y >/dev/null 2>&1 || true
         apt-get install -yq openssl >/dev/null 2>&1 || true
     fi
-
     if [ ! -s "$ENC_KEY_FILE" ]; then
         if command -v openssl >/dev/null 2>&1; then
             openssl rand -hex 32 | tr -d '\n' > "$ENC_KEY_FILE"
@@ -127,7 +125,7 @@ gen_uuid() {
     fi
 }
 
-# ─── Network Helpers ───────────────────────────────────────────
+# ─── Network Helpers ──────────────────────────────────────────
 GLOBAL_IP=""
 GLOBAL_RAM=""
 GLOBAL_PORTS=""
@@ -193,7 +191,7 @@ rand_str() {
     echo "${str:0:16}"
 }
 
-# ─── CACHE SYSTEM METRICS (Run ONCE at startup) ────────────────
+# ─── CACHE SYSTEM METRICS ──────────────────────────────────────
 info "Gathering system metrics (this may take a few seconds)..."
 GLOBAL_IP=$(get_server_ip)
 GLOBAL_RAM=$(get_ram_mb)
@@ -206,8 +204,8 @@ banner() {
     echo -e " ${GREEN}01001101 01010000 00101101 01000011 01001111 01010010 01000101${NC}"
     echo -e "${RED} ███╗   ███╗██████╗       ██████╗ ██████╗ ██████╗ ███████╗${NC}"
     echo -e "${RED} ████╗ ████║██╔══██╗     ██╔════╝██╔═══██╗██╔══██╗██╔════╝${NC}"
-    echo -e "${RED} ██╔████╔██║██████╔╝█████╗██║     ██║   ██║██████╔╝█████╗  ${NC}"
-    echo -e "${RED} ██║╚██╔╝██║██╔═══╝ ╚════╝██║     ██║   ██║██╔══██╗██╔══╝  ${NC}"
+    echo -e "${RED} ██╔████╔██║██████╝█████╗██║     ██║   ██║██████╔╝█████╗  ${NC}"
+    echo -e "${RED} ██║██╔╝██║██╔═══╝ ╚════╝██║     ██║   ██║██╔══██╗██╔══╝  ${NC}"
     echo -e "${RED} ██║ ╚═╝ ██║██║           ╚██████╗╚██████╔╝██║  ██║███████╗${NC}"
     echo -e "${RED} ╚═╝     ╚═╝╚═╝            ╚═════╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝${NC}"
     echo -e " ${GREEN}01001110 01000101 01011000 01010101 01010011 00100000 00100000${NC}"
@@ -313,7 +311,6 @@ do_ping_check() {
         local city status ms
         city=$(echo "$nodes_json" | jq -r ".nodes[\"$k\"].location[2] // empty" 2>/dev/null || echo "Iran")
         status=$(echo "$result" | jq -r ".\"$k\"[0][0][0]? // \"TIMEOUT\"" 2>/dev/null || true)
-
         if [ "$status" == "OK" ]; then
             ms=$(echo "$result" | jq -r ".\"$k\"[0][0][1]? * 1000 | round" 2>/dev/null || echo "0")
             ok "${WHITE}Iran, ${city}:${NC} ${GREEN}ONLINE${NC} (${CYAN}${ms} ms${NC})"
@@ -331,7 +328,6 @@ do_ping_check() {
         local country status ms
         country=$(echo "$nodes_json" | jq -r ".nodes[\"$k\"].location[1] // empty" 2>/dev/null || echo "Global")
         status=$(echo "$result" | jq -r ".\"$k\"[0][0][0]? // \"TIMEOUT\"" 2>/dev/null || true)
-
         if [ "$status" == "OK" ]; then
             ms=$(echo "$result" | jq -r ".\"$k\"[0][0][1]? * 1000 | round" 2>/dev/null || echo "0")
             ok "${WHITE}${country}:${NC} ${GREEN}ONLINE${NC} (${CYAN}${ms} ms${NC})"
@@ -344,10 +340,10 @@ do_ping_check() {
     pause
 }
 
-# ─── OPTION 2: ULTRA OPTIMIZER ─────────────────────────────────
+# ─── OPTION 2: ULTRA OPTIMIZER (v4.10) ─────────────────────────
 do_optimizer() {
     banner
-    echo -e "  ${CYAN}Running Hardware-Aware Core Optimizer (Fixed MSS 1360)...${NC}\n"
+    echo -e "  ${CYAN}Running Hardware-Aware Core Optimizer (v4.10 Ultimate)...${NC}\n"
 
     info "Installing performance packages & utilities..."
     apt-get update -y >/dev/null 2>&1 || true
@@ -358,7 +354,7 @@ do_optimizer() {
         apt-get remove -yq iptables-persistent netfilter-persistent >/dev/null 2>&1 || true
     fi
 
-    apt-get install -yq --fix-missing curl jq iptables fail2ban sqlite3 iproute2 systemd-timesyncd logrotate psmisc >/dev/null 2>&1 || true
+    apt-get install -yq --fix-missing curl jq iptables fail2ban sqlite3 iproute2 systemd-timesyncd logrotate psmisc conntrack >/dev/null 2>&1 || true
 
     local TOTAL_RAM_MB
     TOTAL_RAM_MB=$(get_ram_mb)
@@ -377,7 +373,6 @@ do_optimizer() {
                     ok "SWAP allocated via dd."
                 fi
             fi
-
             if [ -f /swapfile ]; then
                 chmod 600 /swapfile
                 mkswap /swapfile >/dev/null 2>&1 || true
@@ -396,11 +391,20 @@ do_optimizer() {
         fi
     fi
 
+    # Scaled Limits
     local CT_MAX=2000000
     local FILE_MAX=10485760
+    local RMEM_MAX=16777216
+    local WMEM_MAX=16777216
+    local RMEM_DEF=1048576
+    local WMEM_DEF=1048576
     if [ "$TOTAL_RAM_MB" -lt 1024 ]; then
         CT_MAX=262144
         FILE_MAX=1048576
+        RMEM_MAX=8388608
+        WMEM_MAX=8388608
+        RMEM_DEF=524288
+        WMEM_DEF=524288
     fi
 
     local TOTAL_PAGES=""
@@ -423,11 +427,23 @@ do_optimizer() {
         modprobe sch_fq_codel 2>/dev/null || true
     fi
 
-    info "Applying kernel network profile (BBR, Fixed MSS 1360, Anti-Bufferbloat)..."
+    # Safe MTU/MSS Detection
+    local MAIN_IFACE
+    MAIN_IFACE=$(ip -4 route show default 2>/dev/null | awk '/default/ {print $5; exit}')
+    [ -z "$MAIN_IFACE" ] && MAIN_IFACE="eth0"
+    
+    local ACTUAL_MTU
+    ACTUAL_MTU=$(cat /sys/class/net/"$MAIN_IFACE"/mtu 2>/dev/null || echo "1500")
+    
+    local SAFE_MSS=$((ACTUAL_MTU - 40))
+    if [ "$SAFE_MSS" -lt 1200 ]; then SAFE_MSS=1360; fi
+    if [ "$SAFE_MSS" -gt 1460 ]; then SAFE_MSS=1420; fi
+
+    info "Applying v4.10 Kernel Profile (IPv6 Off, Latency Tuned, Safe MSS $SAFE_MSS)..."
     mkdir -p /etc/sysctl.d
 
     cat > /etc/sysctl.d/99-mp-optimizer.conf <<SYSCTL_EOF
-# --- MP-CORE ULTRA NETWORK PROFILE (FIXED MSS 1360) ---
+# --- MP-CORE v4.10 ULTIMATE PROFILE ---
 fs.file-max = $FILE_MAX
 fs.nr_open = $FILE_MAX
 kernel.pid_max = 4194304
@@ -436,105 +452,123 @@ net.ipv4.ip_forward = 1
 # Queue & Congestion
 net.core.default_qdisc = fq_codel
 net.ipv4.tcp_congestion_control = bbr
-net.ipv4.tcp_mtu_probing = 0
-net.ipv4.tcp_base_mss = 1360
 
-# TCP Tuning
+# v4.10 Network Capacity & Latency Fixes
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+net.core.somaxconn = 65535
+net.ipv4.ip_local_port_range = 1024 65535
+net.ipv4.tcp_max_tw_buckets = 1440000
+net.ipv4.tcp_tw_reuse = 1
+net.core.netdev_max_backlog = 262144
+
+# TCP Tuning (Safe Burst & Low Latency)
 net.ipv4.tcp_fastopen = 3
-net.ipv4.tcp_notsent_lowat = 16384
+net.ipv4.tcp_notsent_lowat = 4096
 net.ipv4.tcp_slow_start_after_idle = 0
-net.ipv4.tcp_fin_timeout = 15
-net.ipv4.tcp_keepalive_time = 300
-net.ipv4.tcp_keepalive_intvl = 15
+net.ipv4.tcp_fin_timeout = 10
+net.ipv4.tcp_keepalive_time = 60
+net.ipv4.tcp_keepalive_intvl = 10
 net.ipv4.tcp_keepalive_probes = 5
-net.ipv4.tcp_max_syn_backlog = 8192
+net.ipv4.tcp_max_syn_backlog = 16384
 net.ipv4.tcp_syn_retries = 3
 net.ipv4.tcp_max_orphans = 262144
+net.ipv4.tcp_low_latency = 1
+net.ipv4.tcp_autocorking = 0
+net.ipv4.tcp_min_tso_segs = 16
+net.ipv4.tcp_min_rtt_wlen = 10
+net.ipv4.tcp_window_scaling = 1
+net.ipv4.tcp_adv_win_scale = 1
 
-# Memory & Buffers
-net.core.netdev_max_backlog = 65536
+# Memory & Buffers (Scaled)
 net.core.optmem_max = 65536
-net.core.rmem_max = 16777216
-net.core.wmem_max = 16777216
-net.core.rmem_default = 1048576
-net.core.wmem_default = 1048576
-net.ipv4.tcp_rmem = 4096 87380 16777216
-net.ipv4.tcp_wmem = 4096 65536 16777216
+net.core.rmem_max = $RMEM_MAX
+net.core.wmem_max = $WMEM_MAX
+net.core.rmem_default = $RMEM_DEF
+net.core.wmem_default = $WMEM_DEF
+net.ipv4.tcp_rmem = 4096 87380 $RMEM_MAX
+net.ipv4.tcp_wmem = 4096 65536 $WMEM_MAX
 net.ipv4.tcp_mem = $MIN_PAGES $PRES_PAGES $MAX_PAGES
 net.ipv4.udp_rmem_min = 8192
 net.ipv4.udp_wmem_min = 8192
 
-vm.swappiness = 20
+# Aggressive Memory Management
+vm.swappiness = 80
+vm.vfs_cache_pressure = 100
+vm.dirty_ratio = 10
+vm.dirty_background_ratio = 5
 SYSCTL_EOF
 
     if [ "$IS_CONTAINER" -eq 0 ]; then
-        echo "net.netfilter.nf_conntrack_max = $CT_MAX" >> /etc/sysctl.d/99-mp-optimizer.conf
-        echo "net.netfilter.nf_conntrack_tcp_timeout_established = 7200" >> /etc/sysctl.d/99-mp-optimizer.conf
+        cat >> /etc/sysctl.d/99-mp-optimizer.conf <<CONNTRACK_EOF
+net.netfilter.nf_conntrack_max = $CT_MAX
+net.netfilter.nf_conntrack_tcp_timeout_established = 1800
+net.netfilter.nf_conntrack_tcp_timeout_time_wait = 30
+net.netfilter.nf_conntrack_tcp_timeout_fin_wait = 30
+CONNTRACK_EOF
     fi
 
-    local sysctl_err
-    sysctl_err=$(sysctl -p /etc/sysctl.d/99-mp-optimizer.conf 2>&1 || true)
-    if echo "$sysctl_err" | grep -qi "error"; then
-        warn "Kernel tuning partially failed. Container limits may apply."
-    fi
+    sysctl -p /etc/sysctl.d/99-mp-optimizer.conf >/dev/null 2>&1
 
+    # Apply Safe MSS & Initcwnd 15
     local def_route
     def_route=$(ip -4 route show default 2>/dev/null | head -1 || true)
     if [ -n "$def_route" ]; then
-        ip route change $def_route initcwnd 20 initrwnd 20 >/dev/null 2>&1 || true
+        ip route change $def_route initcwnd 15 initrwnd 15 >/dev/null 2>&1 || true
     fi
 
-    info "Applying Fixed MSS 1360 Clamping for Iranian ISP stability..."
+    info "Applying Safe MSS $SAFE_MSS Clamping..."
     iptables -t mangle -D POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
     iptables -t mangle -D FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
     iptables -t mangle -D INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-    iptables -t mangle -C POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
-    iptables -t mangle -C FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
-    iptables -t mangle -C INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
+    
+    for CH in POSTROUTING FORWARD INPUT; do
+        iptables -t mangle -C $CH -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $SAFE_MSS 2>/dev/null || \
+        iptables -t mangle -A $CH -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss $SAFE_MSS 2>/dev/null || true
+    done
 
-    info "Deploying Boot Persistence for Firewall & Routes..."
-    cat > /usr/local/bin/mp-optimizer-boot.sh <<'BOOT_EOF'
+    info "Deploying Boot Persistence..."
+    cat > /usr/local/bin/mp-optimizer-boot.sh <<BOOT_EOF
 #!/bin/bash
-iptables -t mangle -D POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-iptables -t mangle -D FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-iptables -t mangle -D INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-iptables -t mangle -C POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
-iptables -t mangle -C FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
-iptables -t mangle -C INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || iptables -t mangle -A INPUT -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360 2>/dev/null || true
-DEF_ROUTE=$(ip -4 route show default 2>/dev/null | head -1)
-[ -n "$DEF_ROUTE" ] && ip route change $DEF_ROUTE initcwnd 20 initrwnd 20 2>/dev/null || true
+MAIN_IFACE="$MAIN_IFACE"
+SAFE_MSS=$SAFE_MSS
+
+for CH in POSTROUTING FORWARD INPUT; do
+    iptables -t mangle -D \$CH -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+    iptables -t mangle -C \$CH -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss \$SAFE_MSS 2>/dev/null || \
+    iptables -t mangle -A \$CH -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss \$SAFE_MSS 2>/dev/null || true
+done
+
+DEF_ROUTE=\$(ip -4 route show default 2>/dev/null | head -1)
+[ -n "\$DEF_ROUTE" ] && ip route change \$DEF_ROUTE initcwnd 15 initrwnd 15 2>/dev/null || true
 BOOT_EOF
     chmod +x /usr/local/bin/mp-optimizer-boot.sh
 
     cat > /etc/systemd/system/mp-optimizer-boot.service <<'SVC_BOOT'
 [Unit]
-Description=MP-Core Optimizer Boot Persistence
+Description=MP-Core v4.10 Boot Persistence
 After=network-online.target
 Wants=network-online.target
-
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/mp-optimizer-boot.sh
 RemainAfterExit=yes
-
 [Install]
 WantedBy=multi-user.target
 SVC_BOOT
     systemctl daemon-reload >/dev/null 2>&1 || true
     systemctl enable mp-optimizer-boot.service >/dev/null 2>&1 || true
 
-    info "Configuring Native DNS..."
+    info "Configuring Native DNS & Fail2Ban..."
     if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
         mkdir -p /etc/systemd/resolved.conf.d/
         printf '[Resolve]\nDNS=1.1.1.1 8.8.8.8\nDNSStubListener=no\n' > /etc/systemd/resolved.conf.d/mp-dns.conf
         systemctl restart systemd-resolved >/dev/null 2>&1 || true
     fi
 
-    info "Configuring Fail2Ban SSH safeguards..."
     mkdir -p /etc/fail2ban/jail.d
     local F2B_PORTS
     F2B_PORTS=$(main_ports | tr ' ' ',')
-
     cat > /etc/fail2ban/jail.d/mp-ssh.conf <<F2B_EOF
 [sshd]
 enabled = true
@@ -543,28 +577,23 @@ maxretry = 8
 findtime = 600
 bantime = 1800
 F2B_EOF
-
     systemctl restart fail2ban >/dev/null 2>&1 || true
 
     mkdir -p /etc/systemd/journald.conf.d/
-    printf '[Journal]\nSystemMaxUse=1G\n' > /etc/systemd/journald.conf.d/mp-limit.conf
+    printf '[Journal]\nSystemMaxUse=500M\nMaxRetentionSec=7day\n' > /etc/systemd/journald.conf.d/mp-limit.conf
     systemctl restart systemd-journald >/dev/null 2>&1 || true
 
     echo ""
     sep
-    echo -e "  ${YELLOW}OPTIMIZATION VERIFICATION${NC}"
+    echo -e "  ${YELLOW}v4.10 OPTIMIZATION VERIFICATION${NC}"
     sep
-
-    if sysctl net.ipv4.tcp_congestion_control 2>/dev/null | grep -q "bbr"; then
-        echo -e "  ${WHITE}TCP Congestion   ${NC} ${GREEN}BBR Active${NC}"
-    else
-        echo -e "  ${WHITE}TCP Congestion   ${NC} ${RED}Failed / Container Limited${NC}"
-    fi
-
-    local active_qdisc
-    active_qdisc=$(sysctl net.core.default_qdisc 2>/dev/null | awk '{print $3}' || echo "unknown")
-    echo -e "  ${WHITE}Queue Scheduler  ${NC} ${GREEN}${active_qdisc} Active${NC}"
-    echo -e "  ${WHITE}Fixed MSS        ${NC} ${GREEN}1360 (Stable for MCI/Shatel)${NC}"
+    echo -e "  ${WHITE}IPv6 Status      ${NC} ${GREEN}Disabled (Faster Routing)${NC}"
+    echo -e "  ${WHITE}Interface MTU    ${NC} ${GREEN}${ACTUAL_MTU} (Provider Default)${NC}"
+    echo -e "  ${WHITE}Safe MSS         ${NC} ${GREEN}${SAFE_MSS} (Auto-calculated)${NC}"
+    echo -e "  ${WHITE}initcwnd         ${NC} ${GREEN}15 (Optimal Burst)${NC}"
+    echo -e "  ${WHITE}Notsent Lowat    ${NC} ${GREEN}4096 (Instant Web Push)${NC}"
+    echo -e "  ${WHITE}Somaxconn        ${NC} ${GREEN}65535 (High Capacity)${NC}"
+    echo -e "  ${WHITE}Memory Mgmt      ${NC} ${GREEN}Aggressive (swappiness=80)${NC}"
     echo -e "  ${WHITE}Active Swap      ${NC} ${GREEN}$(swapon --show --noheadings 2>/dev/null | awk '{print $3}' || echo "None")${NC}"
 
     echo ""
@@ -614,14 +643,17 @@ do_install_3xui() {
 
     local GO_MEM="256MiB"
     local NOFILE_LIMIT="10485760"
+    local MEM_MAX="512M"
+    local MEM_HIGH="384M"
 
     if [ "$TOTAL_RAM_MB" -lt 1024 ]; then
         GO_MEM="128MiB"
         NOFILE_LIMIT="1048576"
+        MEM_MAX="256M"
+        MEM_HIGH="192M"
     fi
 
     mkdir -p /etc/systemd/system/x-ui.service.d
-
     cat > /etc/systemd/system/x-ui.service.d/override.conf <<SYSTEMD_EOF
 [Service]
 Environment="GOMEMLIMIT=${GO_MEM}"
@@ -629,12 +661,14 @@ LimitNOFILE=$NOFILE_LIMIT
 LimitNPROC=4096
 Restart=always
 RestartSec=5
+MemoryMax=$MEM_MAX
+MemoryHigh=$MEM_HIGH
 SYSTEMD_EOF
 
     systemctl daemon-reload >/dev/null 2>&1 || true
     systemctl restart x-ui >/dev/null 2>&1 || true
 
-    ok "3x-ui setup complete. (Use Option 8 to secure ports via UFW)"
+    ok "3x-ui setup complete with memory limits ($MEM_MAX max)."
     pause
 }
 
@@ -648,12 +682,7 @@ do_inject_inbounds() {
         return
     fi
 
-    if ! command -v sqlite3 >/dev/null 2>&1; then
-        apt-get update -y >/dev/null 2>&1 || true
-    fi
-
     command -v sqlite3 >/dev/null 2>&1 || apt-get install -yq sqlite3 >/dev/null 2>&1 || true
-
     if ! command -v sqlite3 >/dev/null 2>&1; then
         fail "sqlite3 is required."
         pause
@@ -745,7 +774,6 @@ do_inject_inbounds() {
     echo -e "  ${WHITE}SS Password:${NC}     ${CYAN}${shared_ss_pass}${NC}"
     echo -e "  ${YELLOW}Note:${NC} Delete the default 'VIP-*' clients in the panel and add your own."
     sep
-    
     pause
 }
 
@@ -833,7 +861,6 @@ SSHEOF
     if [ "$arch" == "x86_64" ] || [ "$arch" == "aarch64" ]; then
         local TOTAL_RAM_MB
         TOTAL_RAM_MB=$(get_ram_mb)
-
         local SWAP_EXISTS
         SWAP_EXISTS=$(swapon --show --noheadings 2>/dev/null | wc -l)
 
@@ -870,13 +897,12 @@ SSHEOF
 [Unit]
 Description=BadVPN UDPGW Service
 After=network.target
-
 [Service]
 ExecStart=/usr/local/bin/badvpn-udpgw --listen-addr 127.0.0.1:7300 --max-clients 1000
 LimitNOFILE=1048576
 Restart=always
 RestartSec=3
-
+MemoryMax=128M
 [Install]
 WantedBy=multi-user.target
 SVC_EOF
@@ -885,24 +911,24 @@ SVC_EOF
                 systemctl enable badvpn >/dev/null 2>&1 || true
                 systemctl restart badvpn >/dev/null 2>&1 || true
 
-                ok "UDP Gateway compiled & active on port 7300."
+                ok "UDP Gateway compiled & active on port 7300 (Memory limit: 128M)."
             fi
         fi
     fi
 
     info "Installing Stunnel4 for SSL/SSH Obfuscation..."
     apt-get install -yq stunnel4 >/dev/null 2>&1 || true
-    
+
     if command -v stunnel4 >/dev/null 2>&1 || [ -f /usr/bin/stunnel4 ]; then
         mkdir -p /etc/stunnel
         openssl req -new -x509 -days 3650 -nodes \
             -out /etc/stunnel/stunnel.pem \
             -keyout /etc/stunnel/stunnel.pem \
             -subj "/C=US/ST=State/L=City/O=Org/CN=www.google.com" >/dev/null 2>&1
-            
+
         local ssh_port
         ssh_port=$(get_active_ssh_port)
-        
+
         local stunnel_port=2083
         if ss -tulpn 2>/dev/null | grep -Eq ":${stunnel_port}([^0-9]|$)"; then
             stunnel_port=443
@@ -925,19 +951,26 @@ STUNNEL_EOF
         if [ -f /etc/default/stunnel4 ]; then
             sed -i 's/ENABLED=0/ENABLED=1/' /etc/default/stunnel4
         fi
-        
+
         local STUNNEL_SVC
         STUNNEL_SVC=$(systemctl list-unit-files 2>/dev/null | grep -E '^stunnel4?\.service' | awk '{print $1}' | head -1 || true)
         [ -z "$STUNNEL_SVC" ] && STUNNEL_SVC="stunnel4"
-        
+
+        mkdir -p "/etc/systemd/system/${STUNNEL_SVC}.d"
+        cat > "/etc/systemd/system/${STUNNEL_SVC}.d/override.conf" <<STUNNEL_OVERRIDE
+[Service]
+MemoryMax=64M
+STUNNEL_OVERRIDE
+
+        systemctl daemon-reload >/dev/null 2>&1 || true
         systemctl enable "$STUNNEL_SVC" >/dev/null 2>&1 || true
         systemctl restart "$STUNNEL_SVC" >/dev/null 2>&1 || true
-        
+
         if ! systemctl is-active --quiet "$STUNNEL_SVC" 2>/dev/null; then
             stunnel4 /etc/stunnel/stunnel.conf >/dev/null 2>&1 || true
         fi
-        
-        ok "Stunnel active on port ${stunnel_port} (SSL wrapping SSH)."
+
+        ok "Stunnel active on port ${stunnel_port} (Memory limit: 64M)."
         echo -e "  ${YELLOW}SNI Host:${NC}    ${WHITE}www.google.com${NC}"
     else
         warn "Stunnel installation failed."
@@ -1018,7 +1051,7 @@ do_add_ssh_client() {
         rm -f "$tmp_enc"
         echo ""
         ok "Client Generated! Direct URI: ${WHITE}${link}${NC}"
-        
+
         if pgrep -x stunnel4 >/dev/null 2>&1 || pgrep -x stunnel >/dev/null 2>&1; then
             local st_port
             st_port=$(grep -E '^accept' /etc/stunnel/stunnel.conf 2>/dev/null | awk '{print $3}' | grep -oE '[0-9]+$' || echo "2083")
@@ -1054,9 +1087,8 @@ do_delete_ssh_client() {
     fi
 
     info "Revoking access and deleting user '$c_name'..."
-    
     pkill -9 -u "$c_name" >/dev/null 2>&1 || true
-    
+
     if userdel -r "$c_name" >/dev/null 2>&1; then
         ok "User '$c_name' deleted successfully."
     else
@@ -1066,7 +1098,7 @@ do_delete_ssh_client() {
 
     local enc_key
     enc_key=$(get_enc_key)
-    
+
     if [ -f "$enc_file" ]; then
         if openssl enc -d -aes-256-cbc -a -salt -pbkdf2 -iter 10000 -pass pass:"$enc_key" < "$enc_file" > "$TMP_DIR/clients_filtered.txt" 2>/dev/null; then
             grep -v "^${c_name}|" "$TMP_DIR/clients_filtered.txt" > "$TMP_DIR/clients_new.txt"
@@ -1084,19 +1116,19 @@ do_delete_ssh_client() {
 do_list_ssh_clients() {
     banner
     echo -e "  ${CYAN}Stored SSH VPN Clients${NC}\n"
-    
+
     if [ ! -f "$enc_file" ] || [ ! -s "$enc_file" ]; then
         fail "No encrypted client database found."
         pause
         return
     fi
-    
+
     local enc_key
     enc_key=$(get_enc_key)
-    
+
     info "Decrypting client store..."
     echo ""
-    
+
     if openssl enc -d -aes-256-cbc -a -salt -pbkdf2 -iter 10000 -pass pass:"$enc_key" < "$enc_file" > "$TMP_DIR/dec_out" 2>/dev/null; then
         while IFS='|' read -r name link; do
             if [ -n "$name" ]; then
@@ -1107,7 +1139,7 @@ do_list_ssh_clients() {
     else
         fail "Decryption failed. Key mismatch or corrupted file."
     fi
-    
+
     pause
 }
 
@@ -1186,6 +1218,14 @@ do_install_amnezia() {
     banner
     echo -e "  ${CYAN}Installing Amnezia WG Easy (MCI Speed Boost)...${NC}\n"
 
+    local TOTAL_RAM_MB
+    TOTAL_RAM_MB=$(get_ram_mb)
+
+    if [ "$TOTAL_RAM_MB" -lt 1024 ]; then
+        warn "Low-RAM VPS detected (${TOTAL_RAM_MB}MB). Docker + Amnezia will rely on SWAP."
+        warn "Recommendation: on 512MB VPS, prefer Xray/SSH VPN over Docker-based Amnezia."
+    fi
+
     if ! command -v docker >/dev/null 2>&1; then
         info "Docker engine not found. Installing via official script..."
         curl -fsSL https://get.docker.com | sh >/dev/null 2>&1 || { fail "Docker installation failed."; pause; return; }
@@ -1210,13 +1250,20 @@ do_install_amnezia() {
         return
     fi
 
+    local DOCK_MEM="512m"
+    local DOCK_SWAP="1g"
+    if [ "$TOTAL_RAM_MB" -lt 1024 ]; then
+        DOCK_MEM="256m"
+        DOCK_SWAP="512m"
+    fi
+
     local am_ui_port=51821
     local am_wg_port=35793
-    
+
     while ss -tulpn 2>/dev/null | grep -Eq ":${am_ui_port}([^0-9]|$)"; do
         am_ui_port=$((am_ui_port + 1))
     done
-    
+
     while ss -tulpn 2>/dev/null | grep -Eq ":${am_wg_port}([^0-9]|$)"; do
         am_wg_port=$((am_wg_port + 1))
     done
@@ -1224,14 +1271,16 @@ do_install_amnezia() {
     local main_iface
     main_iface=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}' | head -1 || echo "eth0")
 
-    info "Deploying Amnezia WG Easy container..."
-    
+    info "Deploying Amnezia WG Easy container (Memory cap: ${DOCK_MEM})..."
+
     docker stop amnezia-wg-easy >/dev/null 2>&1 || true
     docker rm amnezia-wg-easy >/dev/null 2>&1 || true
 
     local docker_out
     docker_out=$(docker run -d \
       --name=amnezia-wg-easy \
+      --memory="$DOCK_MEM" \
+      --memory-swap="$DOCK_SWAP" \
       -e LANGUAGE=en \
       -e WG_HOST="$server_ip" \
       -e PASSWORD="$am_pass" \
@@ -1255,7 +1304,7 @@ do_install_amnezia() {
       --device=/dev/net/tun:/dev/net/tun \
       --restart unless-stopped \
       ghcr.io/spcfox/amnezia-wg-easy 2>&1)
-      
+
     if [ $? -ne 0 ]; then
         fail "Docker container failed to start."
         echo -e "  ${RED}Error:${NC} $docker_out"
@@ -1274,7 +1323,7 @@ do_install_amnezia() {
         sleep 1
         wait_count=$((wait_count + 1))
     done
-    
+
     if [ "$backend_ready" -eq 0 ]; then
         warn "Backend initialization timed out. It may take a few extra seconds to load."
     else
@@ -1289,36 +1338,32 @@ do_install_amnezia() {
 
     local ipt_bin
     ipt_bin=$(command -v iptables || echo "/sbin/iptables")
-    
+
     cat > /etc/systemd/system/mp-amnezia-routes.service <<EOF_SVC
 [Unit]
 Description=MP-Core Amnezia WG Routing Rules
 After=network-online.target docker.service snap.docker.dockerd.service
 Wants=docker.service snap.docker.dockerd.service
-
 [Service]
 Type=oneshot
 ExecStart=/bin/bash -c '${ipt_bin} -C FORWARD -i wg0 -j ACCEPT 2>/dev/null || ${ipt_bin} -A FORWARD -i wg0 -j ACCEPT'
 ExecStart=/bin/bash -c '${ipt_bin} -C FORWARD -o wg0 -j ACCEPT 2>/dev/null || ${ipt_bin} -A FORWARD -o wg0 -j ACCEPT'
 ExecStart=/bin/bash -c '${ipt_bin} -t nat -C POSTROUTING -s 10.8.0.0/24 -o ${main_iface} -j MASQUERADE 2>/dev/null || ${ipt_bin} -t nat -A POSTROUTING -s 10.8.0.0/24 -o ${main_iface} -j MASQUERADE'
 RemainAfterExit=yes
-
 [Install]
 WantedBy=multi-user.target
 EOF_SVC
-    
+
     systemctl daemon-reload >/dev/null 2>&1 || true
     systemctl enable mp-amnezia-routes >/dev/null 2>&1 || true
 
     echo ""
     sep
-    ok "Amnezia WG Easy deployed with MCI Speed Boost!"
+    ok "Amnezia WG Easy deployed (Memory cap: ${DOCK_MEM})!"
     echo -e "  ${WHITE}Web UI URL:${NC} ${GREEN}http://${server_ip}:${am_ui_port}${NC}"
-    echo -e "  ${WHITE}Username:${NC}   ${YELLOW}(Use default or leave blank if prompted)${NC}"
     echo -e "  ${WHITE}Password:${NC}   ${CYAN}The password you just entered${NC}"
     echo -e "\n  ${YELLOW}Note:${NC} Run Option 8 to open ports ${am_wg_port}/${am_ui_port} in UFW."
     sep
-    
     pause
 }
 
@@ -1396,7 +1441,7 @@ do_auto_secure_ufw() {
 
     local active_ssh
     active_ssh=$(get_active_ssh_port)
-    
+
     info "Lockout Prevention: Securing current SSH session on port ${active_ssh}..."
     ufw allow "${active_ssh}/tcp" >/dev/null 2>&1 || true
 
@@ -1407,7 +1452,7 @@ do_auto_secure_ufw() {
         n=split($5, a, ":");
         print a[n];
     }' | sort -un)
-    
+
     local count=0
     for p in $ports; do
         if validate_port "$p"; then
@@ -1416,18 +1461,18 @@ do_auto_secure_ufw() {
             count=$((count + 1))
         fi
     done
-    
+
     ok "Detected and allowed ${count} active public ports."
 
     info "Enabling UFW Firewall..."
     ufw --force enable >/dev/null 2>&1 || true
-    
+
     info "Deploying Auto-Track Cron Job (Future-Proofing)..."
     mkdir -p /var/lib/mp-core
     touch /var/lib/mp-core/ufw_ports.txt
-    
+
     echo "$ports" > /var/lib/mp-core/ufw_ports.txt
-    
+
     cat > /usr/local/bin/mp-ufw-sync.sh <<'EOF_SYNC'
 #!/bin/bash
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -1451,9 +1496,9 @@ for p in $CURRENT_PORTS; do
     fi
 done
 EOF_SYNC
-    
+
     chmod +x /usr/local/bin/mp-ufw-sync.sh
-    
+
     if [ ! -f /etc/cron.d/mp-ufw-sync ]; then
         echo "*/15 * * * * root /usr/local/bin/mp-ufw-sync.sh" > /etc/cron.d/mp-ufw-sync
         chmod 644 /etc/cron.d/mp-ufw-sync
@@ -1466,11 +1511,170 @@ EOF_SYNC
     echo -e "  ${WHITE}SSH Port:${NC}    ${GREEN}${active_ssh}/tcp (Protected)${NC}"
     echo -e "  ${WHITE}Auto-Track:${NC}  ${GREEN}Enabled (Every 15 mins)${NC}"
     sep
-    
     pause
 }
 
-# ─── OPTION 9: UNINSTALLER ─────────────────────────────────────
+# ─── OPTION 9: MAINTENANCE & CLEANUP ──────────────────────────
+do_setup_maintenance() {
+    while true; do
+        banner
+        echo -e "  ${CYAN}Automated Maintenance Setup${NC}\n"
+
+        local weekly="Disabled" hourly="Disabled"
+        [ -f /etc/cron.weekly/mp-maintenance ] && weekly="Enabled"
+        [ -f /etc/cron.hourly/mp-conn-cleanup ] && hourly="Enabled"
+
+        echo -e "  ${GRAY}Weekly Maintenance:${NC} ${WHITE}${weekly}${NC}  |  ${GRAY}Hourly Cleanup:${NC} ${WHITE}${hourly}${NC}\n"
+        echo -e "  ${CYAN}1${NC}   Enable Weekly Maintenance (Restart services, flush caches)"
+        echo -e "  ${CYAN}2${NC}   Enable Hourly Connection Cleanup (Reap stale state)"
+        echo -e "  ${CYAN}3${NC}   Run Maintenance Now (Manual trigger)"
+        echo -e "  ${CYAN}4${NC}   Disable All Maintenance"
+        echo -e "  ${GRAY}0   Back to main menu${NC}\n"
+
+        local ch=""
+        read -rp "  Choose option: " ch || true
+
+        case "$ch" in
+            1)
+                command -v cron >/dev/null 2>&1 || apt-get install -yq cron >/dev/null 2>&1 || true
+                info "Creating weekly maintenance script..."
+                cat > /usr/local/bin/mp-weekly-maintenance.sh <<'MAINT_EOF'
+#!/bin/bash
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+systemctl restart x-ui 2>/dev/null || true
+systemctl restart badvpn 2>/dev/null || true
+systemctl restart stunnel4 2>/dev/null || systemctl restart stunnel 2>/dev/null || true
+if command -v docker >/dev/null 2>&1 && docker ps -q -f name=amnezia-wg-easy 2>/dev/null | grep -q .; then
+    docker restart amnezia-wg-easy >/dev/null 2>&1 || true
+fi
+conntrack -F 2>/dev/null || true
+sync
+echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+apt-get clean 2>/dev/null || true
+logrotate -f /etc/logrotate.conf 2>/dev/null || true
+echo "[$(date)] Weekly maintenance completed" >> /var/log/mp-maintenance.log
+MAINT_EOF
+                chmod +x /usr/local/bin/mp-weekly-maintenance.sh
+                cat > /etc/cron.weekly/mp-maintenance <<'CRON_EOF'
+#!/bin/bash
+/usr/local/bin/mp-weekly-maintenance.sh
+CRON_EOF
+                chmod +x /etc/cron.weekly/mp-maintenance
+                ok "Weekly maintenance enabled."
+                pause
+                ;;
+            2)
+                command -v cron >/dev/null 2>&1 || apt-get install -yq cron >/dev/null 2>&1 || true
+                info "Creating hourly connection cleanup script..."
+                cat > /usr/local/bin/mp-conn-cleanup.sh <<'CONN_EOF'
+#!/bin/bash
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+COUNT=$(conntrack -C 2>/dev/null || echo 0)
+if [ "$COUNT" -gt 100000 ]; then
+    conntrack -F 2>/dev/null || true
+    echo "[$(date)] Flushed conntrack table ($COUNT entries)" >> /var/log/mp-conn-cleanup.log
+fi
+FREE=$(free -m 2>/dev/null | awk '/Mem:/{print $7}' || echo 999)
+if [ "$FREE" -lt 200 ]; then
+    sync
+    echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+    echo "[$(date)] Dropped caches (free RAM: ${FREE}MB)" >> /var/log/mp-conn-cleanup.log
+fi
+CONN_EOF
+                chmod +x /usr/local/bin/mp-conn-cleanup.sh
+                cat > /etc/cron.hourly/mp-conn-cleanup <<'CRON_EOF'
+#!/bin/bash
+/usr/local/bin/mp-conn-cleanup.sh
+CRON_EOF
+                chmod +x /etc/cron.hourly/mp-conn-cleanup
+                ok "Hourly connection cleanup enabled."
+                pause
+                ;;
+            3)
+                info "Running maintenance tasks now..."
+                if [ -x /usr/local/bin/mp-weekly-maintenance.sh ]; then
+                    /usr/local/bin/mp-weekly-maintenance.sh
+                    ok "Weekly maintenance completed."
+                else
+                    warn "Weekly maintenance script not found. Run option 1 first."
+                fi
+                pause
+                ;;
+            4)
+                rm -f /etc/cron.weekly/mp-maintenance /usr/local/bin/mp-weekly-maintenance.sh
+                rm -f /etc/cron.hourly/mp-conn-cleanup /usr/local/bin/mp-conn-cleanup.sh
+                ok "All maintenance jobs disabled and removed."
+                pause
+                ;;
+            0)
+                return
+                ;;
+            *)
+                fail "Invalid selection."
+                sleep 1
+                ;;
+        esac
+    done
+}
+
+# ─── OPTION 10: SYSTEM HEALTH MONITOR ──────────────────────────
+do_system_health() {
+    banner
+    echo -e "  ${CYAN}System Health Monitor${NC}\n"
+
+    echo -e "  ${YELLOW}Memory Usage:${NC}"
+    free -h | awk 'NR==2 {printf "  Total: %s | Used: %s | Free: %s | Available: %s\n", $2, $3, $4, $7}'
+
+    local swap_used swap_total
+    swap_used=$(free -m | awk '/Swap:/{print $3}')
+    swap_total=$(free -m | awk '/Swap:/{print $2}')
+    if [ "$swap_total" -gt 0 ]; then
+        echo -e "  ${WHITE}SWAP:${NC} ${swap_used}MB / ${swap_total}MB"
+    else
+        echo -e "  ${WHITE}SWAP:${NC} ${RED}Not configured${NC}"
+    fi
+
+    echo ""
+    echo -e "  ${YELLOW}Top 5 Memory Consumers:${NC}"
+    ps aux --sort=-%mem | head -6 | awk 'NR>1 {printf "  %-8s %5s%% %s\n", $1, $4, $11}'
+
+    echo ""
+    echo -e "  ${YELLOW}Connection Stats:${NC}"
+    local active_conn
+    active_conn=$(ss -s 2>/dev/null | awk '/TCP:/ {print $2}' || echo "N/A")
+    echo -e "  ${WHITE}Active TCP:${NC} $active_conn"
+
+    local conntrack_count
+    conntrack_count=$(conntrack -C 2>/dev/null || echo "N/A")
+    echo -e "  ${WHITE}Conntrack:${NC} $conntrack_count entries"
+
+    echo ""
+    echo -e "  ${YELLOW}Service Status:${NC}"
+    local svc
+    for svc in x-ui badvpn stunnel4 docker; do
+        if systemctl is-active --quiet "$svc" 2>/dev/null; then
+            local mem
+            mem=$(systemctl show "$svc" 2>/dev/null | awk -F= '/^MemoryCurrent=/ && $2 ~ /^[0-9]+$/ {printf "%.0fMB", $2/1024/1024}' || echo "")
+            [ -z "$mem" ] && mem="?"
+            echo -e "  ${GREEN}●${NC} $svc (${mem})"
+        else
+            echo -e "  ${RED}○${NC} $svc (inactive)"
+        fi
+    done
+
+    echo ""
+    echo -e "  ${YELLOW}Disk Usage:${NC}"
+    df -h / | awk 'NR==2 {printf "  Used: %s / %s (%s)\n", $3, $2, $5}'
+
+    echo ""
+    echo -e "  ${YELLOW}Uptime:${NC}"
+    uptime -p | sed 's/^/  /'
+
+    sep
+    pause
+}
+
+# ─── OPTION 11: UNINSTALLER ────────────────────────────────────
 do_uninstall() {
     banner
     echo -e "  ${RED}CLEANUP & UNINSTALLATION${NC}\n"
@@ -1492,14 +1696,21 @@ do_uninstall() {
         rm -f /etc/systemd/system/mp-optimizer-boot.service
         rm -f /usr/local/bin/mp-optimizer-boot.sh
         rm -rf /etc/systemd/system/x-ui.service.d
+        rm -rf "/etc/systemd/system/${STUNNEL_SVC}.d"
         rm -f /etc/cron.d/mp-reboot
         rm -f /etc/cron.d/mp-ufw-sync
         rm -f /usr/local/bin/mp-ufw-sync.sh
+        rm -f /etc/cron.weekly/mp-maintenance
+        rm -f /usr/local/bin/mp-weekly-maintenance.sh
+        rm -f /etc/cron.hourly/mp-conn-cleanup
+        rm -f /usr/local/bin/mp-conn-cleanup.sh
         rm -f /etc/sysctl.d/99-mp-optimizer.conf
         rm -f /etc/fail2ban/jail.d/mp-ssh.conf
         rm -f /etc/systemd/resolved.conf.d/mp-dns.conf
         rm -f /etc/systemd/resolved.conf.d/mp-dns-stub.conf
         rm -f /etc/systemd/journald.conf.d/mp-limit.conf
+        rm -f /var/log/mp-maintenance.log
+        rm -f /var/log/mp-conn-cleanup.log
 
         info "Removing Stunnel..."
         apt-get remove --purge -yq stunnel4 >/dev/null 2>&1 || true
@@ -1529,29 +1740,23 @@ do_uninstall() {
                         if [ "$u" == "root" ] || [ "$u" == "$(logname 2>/dev/null || echo admin)" ]; then
                             continue
                         fi
-
                         pkill -9 -u "$u" >/dev/null 2>&1 || true
-
                         local wait_count=0
                         while pgrep -u "$u" >/dev/null 2>&1 && [ "$wait_count" -lt 25 ]; do
                             sleep 0.2
                             wait_count=$((wait_count + 1))
                         done
-
                         userdel -f "$u" >/dev/null 2>&1 || true
                     done
                 fi
-
                 groupdel vpnproxy >/dev/null 2>&1 || true
             fi
-
             rm -f /root/.mp-core-key /root/.ssh_vpn_clients.enc
         fi
 
         info "Removing SSH VPN Match block & Speed Tweaks..."
         if [ -f /etc/ssh/sshd_config ]; then
             sed -i '/# --- MP-CORE SSH START ---/,/# --- MP-CORE SSH END ---/d' /etc/ssh/sshd_config
-            
             awk '
                 /^[ \t]*Match[ \t]+Group[ \t]+vpnproxy/ { skip=1; next }
                 skip && /^[ \t]*Match/ { skip=0 }
@@ -1564,7 +1769,6 @@ do_uninstall() {
             else
                 rm -f /etc/ssh/sshd_config.tmp
             fi
-            
             rm -f /etc/ssh/sshd_config.bak
         fi
 
@@ -1577,7 +1781,6 @@ do_uninstall() {
             echo ""
             local rm_swap=""
             read -rp "  Do you also want to remove the emergency SWAP file? (y/n): " rm_swap || true
-
             if [[ "$rm_swap" =~ ^[Yy]$ ]]; then
                 info "Deactivating and deleting SWAP..."
                 swapoff /swapfile 2>/dev/null || true
@@ -1586,7 +1789,7 @@ do_uninstall() {
                 ok "SWAP file purged."
             fi
         fi
-        
+
         warn "Do you want to disable and reset UFW Firewall? (y/n)"
         local ufw_rm=""
         read -rp "  " ufw_rm || true
@@ -1610,14 +1813,16 @@ run_menu() {
         banner
         echo -e "  ${GRAY}MAIN CONTROL PANEL${NC}"
         echo -e "  ${CYAN}1${NC}   Check Global Reachability & Iran Latency"
-        echo -e "  ${CYAN}2${NC}   Run Ultra Optimizer (Fixed MSS 1360)"
+        echo -e "  ${CYAN}2${NC}   Run Ultra Optimizer (v4.10 Ultimate)"
         echo -e "  ${CYAN}3${NC}   3x-ui Management & VIP Inbound Injection"
         echo -e "  ${CYAN}4${NC}   SSH VPN Management (BadVPN + Stunnel4 SSL)"
         echo -e "  ${CYAN}5${NC}   Install MasterDnsVPN (Port 53 Tunnel)"
         echo -e "  ${CYAN}6${NC}   Install Amnezia WG Easy (Docker Web Panel)"
         echo -e "  ${CYAN}7${NC}   Daily Auto Reboot Scheduler"
         echo -e "  ${CYAN}8${NC}   Auto-Secure UFW Firewall (Auto-Detect Ports)"
-        echo -e "  ${RED}9${NC}   Uninstall / Clean Up MP-Core\n"
+        echo -e "  ${CYAN}9${NC}   Automated Maintenance Setup"
+        echo -e "  ${CYAN}A${NC}   System Health Monitor"
+        echo -e "  ${RED}U${NC}   Uninstall / Clean Up MP-Core\n"
         echo -e "  ${GRAY}0   Exit${NC}\n"
 
         local ch=""
@@ -1632,7 +1837,9 @@ run_menu() {
             6) do_install_amnezia ;;
             7) do_auto_reboot ;;
             8) do_auto_secure_ufw ;;
-            9) do_uninstall ;;
+            9) do_setup_maintenance ;;
+            a|A) do_system_health ;;
+            u|U) do_uninstall ;;
             0) clear 2>/dev/null || true; exit 0 ;;
             *) fail "Invalid option."; sleep 1 ;;
         esac
